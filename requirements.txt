@@ -1,7 +1,7 @@
-# Chatbot app + knowledge-base pipeline.
-# The pipeline itself (src/kb_pipeline) uses only the Python standard library (3.11+).
+# The chatbot and its knowledge-base pipeline (Python 3.11 or newer).
 streamlit>=1.22
-tzdata>=2024.1    # IANA timezone names on Windows (only if schedule.timezone is not "local")
+pandas>=1.5           # reads the FAQ files
+scikit-learn>=1.0     # finds the FAQ question that best matches a learner's question
 
 # Tests
 pytest>=7

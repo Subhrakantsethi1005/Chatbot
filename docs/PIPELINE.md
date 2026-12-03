@@ -1,127 +1,120 @@
-# Knowledge-base pipeline: design and runbook
+# Knowledge-base pipeline: how it works
 
-The pipeline keeps the chatbot's knowledge base up to date without ever putting
-a broken, poisoned or lower-quality version in front of learners.
+The pipeline keeps the chatbot's knowledge base up to date without ever putting a
+broken, poisoned or worse version in front of learners.
 
 ```
-dataset/ ──scan──► change detection ──► validate ──► injection scan ──► mask PII ──► merge + dedupe
- (sources)        (hash vs manifest)       │              │                              │
-                                           └──► quarantine/ (file + .reason.json) ◄──────┘
-                                                                                         ▼
-     kb_data/versions/v00000N  ◄── build index ◄── quality gate (eval set vs active) ◄── candidate
-                │ approved                                │ rejected → kept for audit, alert
-                ▼
-   pending ──(maintenance window)──► activate ──► health watch 5 min ──► stable
-                                                    │ check fails
-                                                    ▼
-                                          automatic rollback + alert
+dataset/ ──► find new / changed files ──► read and check ──► mask personal data ──► merge, remove repeats
+                     │                         │                                         │
+                     │ copies skipped          └──► kb_data/quarantine/ (file + reason)  ▼
+                     ▼                                                         new version v00N
+             no change → nothing to do                                                   │
+                                                                   quality tests vs the live version
+                                                                     │ worse → rejected + alert
+                                                                     ▼ approved
+              waits ──(maintenance window)──► goes live ──► health checks for 5 minutes ──► stable
+                                                                     │ a check fails
+                                                                     ▼
+                                                        automatic rollback + alert
 ```
 
-All code lives in `src/kb_pipeline/`; everything is plain Python standard library.
+Everything is in `src/main.py` (sections 1-13). All tests are in `tests/test_main.py`.
 
-| Module | Responsibility |
+| Section of `src/main.py` | What it does |
 |---|---|
-| `documents.py` | find, decode (UTF-8 / Windows-1252), parse and validate CSV, JSON, Markdown and text files |
-| `dedupe.py` | exact / near-duplicate / conflicting entries, content fingerprints |
-| `security.py` | prompt-injection detector, sensitive-data masker |
-| `index.py` | TF-IDF retriever (one immutable index per version) |
-| `engine.py` | answer or escalate; optional LLM generator with grounding check and circuit breaker |
-| `quality.py` | evaluation set, accuracy and grounding metrics, quality gate |
-| `store.py` | versioned storage, checksums, activation history, rollback, pruning |
-| `scheduling.py` | daily schedule, 15/30/60-minute retry policy, maintenance window |
-| `health.py` | post-activation health checks |
-| `pipeline.py` | orchestrates updates, activation, health watch and the scheduler `tick()` |
-| `access.py` | roles, hashed tokens, lockout, audit log |
-| `monitoring.py` | event log, metric summaries, threshold alerts |
-| `service.py` | runtime chat service used by the Streamlit app |
-| `control.py` / `cli.py` | access-controlled operations, `kbctl.py` |
+| 1 Settings and errors | reads `config/pipeline.toml`, simulated outages for drills |
+| 2 Time | real or simulated clock, maintenance-window check |
+| 3 Saving and reading files | safe JSON saving, `.jsonl` logs, file fingerprints |
+| 4 Security | prompt-injection check, personal-data masking |
+| 5 Reading FAQ files | reads and checks CSV files (UTF-8 or Windows-1252) with pandas |
+| 6 Search and answers | scikit-learn TF-IDF search; answer or pass to staff |
+| 7 Quality tests | accuracy, grounding and the rules for rejecting a version |
+| 8 Monitoring and alerts | event log, metric summaries, alerts |
+| 9 Access control | roles, hashed tokens, lockout, audit log |
+| 10 The update pipeline | updates, versions, activation, health watch, rollback, scheduler |
+| 11 Chat service | answers questions for the web app and the `ask` command |
+| 12 Command line | `python src/main.py <command>` |
+| 13 Web app | Chat and Monitoring pages (`streamlit run src/main.py`) |
 
 ## Requirements and how they are met
 
-| Requirement | Implementation | Tests |
+| Requirement | How | Tests (`tests/test_main.py`) |
 |---|---|---|
-| Process only new or modified documents | Each version stores a manifest (path → SHA-256, size, mtime). Unchanged files are not parsed; their entries are carried forward. Deleted files' entries are removed. Nothing changed → no new version. | `test_ingestion.py` |
-| Detect duplicates | Whole-document copies (same normalised content, even with other encodings or line endings) are skipped and remembered. Entries are de-duplicated exactly and by near-match (question **and** answer word overlap ≥ 0.9). Same question with a different answer is a *conflict*: the newer file wins and it is reported. | `test_duplicates.py` |
-| Quarantine invalid files | Empty, binary, unsupported, oversized, malformed (missing columns, ragged rows, empty answers, bad JSON) and prompt-injected files are moved to `kb_data/quarantine/` with a `.reason.json`. If a previously good file turns bad, its last good entries stay live. `kbctl release` returns a fixed file. | `test_quarantine.py` |
-| Versions and rollback | Immutable `vNNNNNN` folders, written atomically, every file checksummed and verified on load. Full activation history. `kbctl rollback [--to]` at any time; rejected and rolled-back versions can never be re-activated. Old versions are pruned (`versions.keep`) except the active one and rollback targets. | `test_versions_and_quality.py` |
-| Quality tests before activation | Every candidate is evaluated on `config/eval_set.jsonl` (in-scope questions with required facts + out-of-scope questions that must be escalated). Rejected if accuracy or grounding is below the minimum **or lower than the active version**, if any entry still contains personal data or injection text, or if its content equals a version that was rolled back. | `test_versions_and_quality.py` |
-| Configurable schedule | `[schedule] update_time` (+ optional weekdays, timezone). Missed runs are caught up once. | `test_scheduling.py` |
-| Retry after 15, 30, 60 minutes | Outages and errors (unreadable sources, storage failures, a held lock) schedule retries at +15, +30 and +60 minutes after each consecutive failure; a 4th failure gives up until the next scheduled run and raises a critical alert. Quality rejections are not retried (they would fail again). | `test_scheduling.py` |
-| Activate only in the maintenance window | Approved versions wait as *pending*; the scheduler activates them when the window opens (windows may cross midnight). A newer approval supersedes the pending one. Manual `activate` outside the window is refused. | `test_scheduling.py` |
-| Automatic rollback within 5 minutes | Right after activation and then every 30 s for 5 minutes, health checks verify file integrity, answer smoke questions within the latency limit and watch the live error rate. A failure inside the watch rolls back to the previous good version and raises a critical alert. After 5 minutes the version is marked stable; later failures alert only. | `test_health_rollback.py` |
-| Access control | Roles chat / viewer / operator / admin. Random 256-bit tokens, stored only as SHA-256 hashes. 5 failures in 10 minutes lock that client out for 15 minutes. Every decision goes to `logs/audit.jsonl`; repeated denials raise an `unauthorised_access` alert. Learners can chat anonymously (`security.allow_anonymous_chat`). | `test_access_control.py` |
-| Prompt-injection protection | Weighted rules for instruction overrides, system-prompt extraction, role/persona switches, jailbreak phrases, chat-template tokens, exfiltration and hidden HTML, checked on normalised, de-leeted and letter-collapsed text so zero-width characters, `1gn0re` and `i g n o r e` don't slip through. Applied to every document row (file quarantined) and every question (refused and logged). Retrieved text is fenced as data in the LLM prompt. | `test_security.py` |
-| Sensitive-data masking | E-mail, phone (Indian and international), card numbers (Luhn-checked), Aadhaar, PAN, SSN, API keys/tokens, JWTs, passwords, IP addresses and secret URL parameters. Applied to documents before indexing, to questions before search/logging, and to answers. Numeric IDs inside links are left alone; public contacts can be allow-listed. | `test_security.py` |
-| Monitoring | `logs/events.jsonl` (no raw questions) → `kbctl metrics`: latency p50/p95/p99, error rate, escalation rate, average and low confidence, blocked injections, updates by status, retries, rollbacks, health checks, denied access. Threshold alerts with cool-down in `logs/alerts.jsonl`; escalated questions (masked) in `logs/escalations.jsonl`. Dashboard: Streamlit **Monitoring** page. | `test_monitoring_and_outages.py` |
-| Service outages | Missing sources or storage failures → update fails safely and is retried; the active version keeps serving. Chat keeps answering from the last loaded version if storage becomes unreadable (`degraded`), escalates politely if nothing is loaded, and an LLM outage falls back to the stored answer behind a circuit breaker. | `test_monitoring_and_outages.py` |
+| Process only new or modified documents | Each version remembers a fingerprint of every file. Unchanged files are not read again; their entries are copied from the last version. Deleted files' entries are removed. Nothing changed → no new version. | section 1 |
+| Detect duplicates | A file with the same content as another (even with Windows line endings) is skipped and reported. A file that only repeats questions already in the knowledge base (same rows in another order, other capital letters or spacing) is reported as a duplicate too, and no new version is made. Repeated questions are removed; the same question with a different answer is a *conflict* and the newest file wins. | section 2 |
+| Quarantine invalid files | Empty, binary, unsupported, too large, broken CSV, missing columns, empty answers and prompt-injected files are moved to `kb_data/quarantine/` with a `.reason.json`. If a good file turns bad, its last good answers stay live. Put a fixed file back in `dataset/` and the next update uses it. | section 3 |
+| Versions and rollback | Each update is a folder `kb_data/versions/v00N/`. A checksum detects damaged or hand-edited files. `rollback` goes back to the previous version or to `--to v00N`; rejected and rolled-back versions cannot be used. | section 4 |
+| Quality tests before activation | Every new version answers the questions in `config/eval_set.jsonl`. **Accuracy** = share of tests passed (right answer, or handed to staff for off-topic questions). **Grounding** = of the answers given, the share backed by the right FAQ entry. A version is rejected if either is below the minimum **or lower than the live version**, if personal data or injection text is left in it, or if it has the same content as a version that was rolled back. | section 5 |
+| Configurable schedule | `[schedule] update_time`. If the scheduler was off at that time, the missed update runs when it starts. | section 6 |
+| Retry after 15, 30 and 60 minutes | A failed update (outage, missing folder, error) is retried after 15, 30 and 60 minutes; after the 4th failure it gives up until the next scheduled update and raises a critical alert. Rejected updates are not retried. The live version is never touched. | section 6 |
+| Activate only in the maintenance window | Approved versions wait; the scheduler puts them live when the window opens (it may cross midnight). A newer approved version replaces a waiting one. `activate` outside the window is refused. | section 6 |
+| Automatic rollback within 5 minutes | Right after going live, and every 30 s for 5 minutes, the version is checked: it must load without damage, answer 5 of its own questions quickly, and live chats must not fail too often. A failed check rolls back to the previous version and raises a critical alert. After 5 minutes the version is marked stable. | section 7 |
+| Access control | Roles viewer / operator / admin. Random tokens, stored only as SHA-256 hashes. 5 wrong tokens in 10 minutes lock that client out for 15 minutes. Every decision goes to `logs/audit.jsonl`. Learners can chat without a token (`allow_anonymous_chat`). | section 8 |
+| Prompt-injection protection | A list of known trick phrases ("ignore previous instructions", "reveal your system prompt", ...), also checked after removing invisible characters and undoing look-alike letters (`1gn0re`). Applied to every FAQ row (file quarantined) and every question (refused and logged). | section 9 |
+| Sensitive-data masking | E-mail, phone, card, Aadhaar, PAN and passwords/API keys become `[EMAIL]`, `[PHONE]`, ... in FAQ files, in questions before they are searched or logged, and in answers. Numbers inside web links are left alone. | section 9 |
+| Monitoring | `logs/events.jsonl` → `metrics`: average and p95 latency, error rate, escalation rate, confidence, blocked questions, updates, rollbacks, health checks, denied access. Alerts in `logs/alerts.jsonl` (repeated chat alerts are muted for 30 minutes). Escalated questions (masked) in `logs/escalations.jsonl`. Dashboard: the **Monitoring** page. | section 10 |
+| Service outages | Missing sources or a failing step → the update fails safely and is retried. If storage fails while chatting, the bot keeps answering from the version it already loaded ("degraded mode"); with nothing loaded it hands the question to staff. If the last version's files are lost or damaged, the next update rebuilds from every source file (critical alert). If `state.json` is damaged, the backup copy `state.backup.json` is used (critical alert). Only one update runs at a time: a second one gets `"status": "busy"` (lock file `kb_data/update.lock`). | sections 6, 10 and 11 |
 
-## Rehearsing the evaluation scenarios
+## Trying the evaluation scenarios
 
-Every scenario can be reproduced from the CLI without waiting for real time:
-`--now` fixes the clock and `--faults` injects outages
-(`source_read`, `index_build`, `store_write`, `store_read`, `health_check`, `generator`;
-`name=N` fails N times, `name=always` keeps failing). The same can be set with the
-`KB_FAULTS` environment variable.
+`--now` sets the time and `--faults` pretends an outage
+(`read_sources`, `build_index`, `save_version`, `health_check`, `load_version`;
+`name=2` fails twice, `name=always` keeps failing).
 
-Try them on a copy of the project folder, because the drills add files to `dataset/`.
+Try them on a **copy** of the project folder, because the drills add files to `dataset/`.
 
 ```bash
 export KB_TOKEN=<admin token>          # PowerShell: $env:KB_TOKEN = "<admin token>"
 
 # First build inside the window -> "activated"
-python kbctl.py --now 2026-11-24T01:30 update
+python src/main.py --now 2026-11-24T01:30 update
 
-# Duplicate document: the same FAQ under another name -> "duplicate_documents", no new version
+# Duplicate document: the same FAQ under another name -> "duplicate_files", no new version
 cp dataset/dataset.csv dataset/dataset_copy.csv
-python kbctl.py --now 2026-11-24T01:40 update
+python src/main.py --now 2026-11-24T01:40 update
 
-# Failed update: index outage -> exit code 4, "next_retry_at" 15 minutes later
+# Failed update: build outage -> exit code 4, "next_retry" 15 minutes later
 printf 'question,answer\nDo you have a mobile app?,"Yes, on Android."\n' > dataset/app.csv
-python kbctl.py --faults index_build=always --now 2026-11-24T02:00 update
+python src/main.py --faults build_index=always --now 2026-11-24T01:45 update
 
-# Health failure right after activation -> "rolled_back" + automatic_rollback alert
-python kbctl.py --faults health_check=always --now 2026-11-24T02:05 update
+# Health failure right after going live -> "rolled_back" + automatic_rollback alert
+python src/main.py --faults health_check=always --now 2026-11-24T02:05 update
 
-# Outside the maintenance window -> "pending_activation"; manual activate is refused
-printf 'question,answer\nWhere are you located?,"We are fully online."\n' > dataset/loc.csv
-python kbctl.py --now 2026-11-24T14:00 update
-python kbctl.py --now 2026-11-24T14:00 activate
+# Outside the maintenance window -> "pending_activation"; activate is refused
+printf 'question,answer\nWhere is your office?,"We are fully online."\n' > dataset/office.csv
+python src/main.py --now 2026-11-24T14:00 update
+python src/main.py --now 2026-11-24T14:00 activate
 
-# Simulated night 23:50 -> 02:30 in 30-second ticks: the pending update activates at 01:00,
-# the 02:00 scheduled run finds no changes, each activation gets its 5-minute health watch
-python kbctl.py --now 2026-11-24T23:50 daemon --iterations 320
+# Simulated night: the waiting update goes live at 01:00, health checks every 30 s
+python src/main.py --now 2026-11-25T00:55 scheduler --steps 20
 
-# Unauthorised access -> exit code 2, audited, 5 failures lock the client out
-python kbctl.py --token wrong status
+# Unauthorised access -> exit code 2; 5 wrong tokens lock the client out
+python src/main.py --token wrong status
 
-python kbctl.py versions
-python kbctl.py alerts
+python src/main.py versions
+python src/main.py alerts
 ```
 
 Exit codes: `0` ok, `1` error, `2` access denied, `3` update rejected, `4` update failed.
 
 ## Operating notes
 
-* **First run.** `python kbctl.py bootstrap` creates the first admin token (only possible
-  while no users exist). Store it in a password manager; it is never shown again.
-* **Daemon.** Run `python kbctl.py daemon` as a service (Task Scheduler on Windows,
-  systemd on Linux). It needs an operator token in `KB_TOKEN`. Only one update can run at
-  a time (`kb_data/.update.lock`; a lock older than an hour is treated as stale).
-* **Adding knowledge.** Drop or edit files in `dataset/`. The next scheduled run picks up
-  only what changed. Check `kbctl quarantine` and `kbctl alerts` after a run.
-* **Updating the evaluation set.** Add questions to `config/eval_set.jsonl` whenever you add
-  important FAQs, so future updates cannot silently break them.
-* **Plugging in an LLM.** Pass any callable `generator(system=..., question=..., contexts=...)`
-  to `ChatService` / `KnowledgeBasePipeline`. Its answers are used only when at least 80 % of
-  their words are supported by the retrieved entries; otherwise the stored answer is shown.
+* **First run.** `create-admin` makes the first admin token (only while there are no users).
+  Keep it in a password manager; it is never shown again.
+* **Scheduler.** Run `python src/main.py scheduler` as a background task (Task Scheduler on
+  Windows). It needs an operator or admin token in `KB_TOKEN`.
+* **Adding knowledge.** Add or edit CSV files in `dataset/`. The next update picks up only
+  what changed. Check `status` and `alerts` afterwards.
+* **Quality tests.** Add questions to `config/eval_set.jsonl` when you add important FAQs, so
+  later updates cannot quietly break them.
 
 ## Known limitations
 
-* Retrieval is TF-IDF with a small synonym map, so heavily reworded questions can miss
-  (the shipped eval set scores 97 %; "I have no coding experience" does not find the
-  "never done programming" entry). Those questions are escalated to staff rather than answered
-  wrongly. An embedding retriever can replace `TfidfIndex` behind the same interface.
-* The injection detector is rule-based: it stops the common and obfuscated patterns tested here,
-  not every possible attack. The grounding check and fenced context are the second line of defence.
-* Metrics are JSON-lines files on local disk. For several app servers, ship them to a central
-  log store.
+* The search compares pieces of words, not meaning. It passes all 35 quality tests on the
+  real FAQ, but heavily reworded questions can still miss (and are passed to staff), and
+  similar-looking questions can occasionally get the wrong answer. Matching by meaning would
+  fix this and is planned.
+* The prompt-injection check is a list of known phrases: it stops the common and disguised
+  ones tested here, not every possible attack.
+* Old versions are kept until you delete them from `kb_data/versions/`.
+* Logs are files on one computer; several servers would need a shared log store.

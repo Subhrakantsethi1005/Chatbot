@@ -1,72 +1,46 @@
-# Knowledge-base pipeline configuration.
-# Times are 24-hour HH:MM in [schedule].timezone. Relative paths are resolved
-# from the project folder. Unknown keys are rejected, so typos fail loudly.
+# Settings for the chatbot's knowledge-base pipeline.
+# Times are 24-hour "HH:MM" in your computer's local time.
+# Folders are relative to the project folder.
 
 [paths]
-sources_dir = "dataset"               # documents to ingest: .csv / .json / .md / .txt
-data_dir = "kb_data"                  # versions, quarantine, logs, state (git-ignored)
-eval_set = "config/eval_set.jsonl"    # quality tests run before every activation
+sources_folder = "dataset"                 # put FAQ .csv files here (question + answer columns)
+data_folder = "kb_data"                    # versions, quarantine and logs are kept here
+quality_tests = "config/eval_set.jsonl"    # questions every new version must pass
 
 [schedule]
-update_time = "02:00"                 # daily update time
-days = []                             # [] = every day, or e.g. ["mon", "thu"]
-timezone = "local"                    # "local", "UTC" or an IANA name like "Asia/Kolkata"
-retry_delays_minutes = [15, 30, 60]   # back-off after the 1st, 2nd and 3rd consecutive failure
-poll_seconds = 30                     # how often the daemon checks schedules and health
+update_time = "02:00"                      # the daily update runs at this time
+retry_after_minutes = [15, 30, 60]         # wait after the 1st, 2nd and 3rd failure in a row
+check_every_seconds = 30                   # how often the scheduler wakes up
 
 [maintenance_window]
-# Approved updates are only activated inside this window (may cross midnight).
-start = "01:00"
+start = "01:00"                            # new versions only go live between start and end
 end = "05:00"
-days = []
 
 [health]
-watch_minutes = 5                     # roll back automatically if a check fails within this time
-check_interval_seconds = 30
-max_latency_ms = 500                  # per smoke question
-failure_threshold = 1                 # consecutive failed checks that trigger a rollback
-max_error_rate = 0.2                  # live chat error rate that counts as unhealthy
-min_samples = 5                       # live requests needed before the error rate is judged
-# smoke_queries = ["Do you provide any virtual internship?"]   # default: first 5 eval questions
+watch_minutes = 5                          # roll back automatically if a check fails in this time
+max_answer_ms = 500                        # each test answer must take less than this
+max_error_rate = 0.2                       # share of failed live chats that counts as unhealthy
+min_requests = 5                           # live chats needed before the error rate is judged
 
 [quality]
-min_accuracy = 0.85                   # absolute floor for the evaluation set
-min_grounding = 0.95
-max_regression = 0.0                  # reject any drop versus the active version
-min_entries = 10
-grounding_threshold = 0.8             # share of answer words that must come from the KB
+min_accuracy = 0.85                        # share of quality tests that must pass
+min_grounding = 0.95                       # share of given answers that must come from the right FAQ entry
+min_entries = 10                           # a version needs at least this many questions
 
-[ingestion]
-allowed_extensions = [".csv", ".json", ".md", ".txt"]
-max_file_bytes = 5000000
-encodings = ["utf-8-sig", "cp1252"]   # the current FAQ sheet is Windows-1252
-near_duplicate_threshold = 0.9
-max_question_chars = 500
-max_answer_chars = 8000
-
-[retrieval]
-min_confidence = 0.25                 # below this the question is escalated to staff
-top_k = 3
+[search]
+min_confidence = 0.3                       # below this, the question goes to the support team
 
 [security]
-allow_anonymous_chat = true           # students can chat without a token
-max_failed_auth = 5                   # failed logins within the window before lockout
-failed_auth_window_minutes = 10
-lockout_minutes = 15
-injection_block_threshold = 0.7
-injection_suspicious_threshold = 0.4
-max_query_chars = 1000
-pii_allowlist = []                    # public contacts to keep, e.g. ["support@example.com", "@example.com"]
-
-[versions]
-keep = 10
+allow_anonymous_chat = true                # learners can chat without a token
+max_failed_logins = 5                      # wrong tokens allowed within the window ...
+failed_login_window_minutes = 10
+lockout_minutes = 15                       # ... before the client is locked out this long
+max_question_length = 1000
 
 [monitoring]
-window_minutes = 60
-min_samples = 10
+window_minutes = 60                        # chat alerts look at this many recent minutes
+min_requests = 10                          # no chat alerts with fewer chats than this
 alert_p95_latency_ms = 1500
 alert_error_rate = 0.05
 alert_escalation_rate = 0.35
-alert_min_avg_confidence = 0.35
-alert_auth_failures = 5
-alert_cooldown_minutes = 30
+alert_min_confidence = 0.35
