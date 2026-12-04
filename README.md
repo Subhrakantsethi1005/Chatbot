@@ -12,8 +12,15 @@ updates only in a maintenance window, rolls back automatically when health check
 fail, and monitors latency, failures, confidence and escalations.
 See **[docs/PIPELINE.md](docs/PIPELINE.md)** for how each part works.
 
-Everything is in one file, `src/main.py`, written in plain beginner-friendly Python
-(functions, dictionaries, pandas and scikit-learn).
+When the chatbot cannot solve a problem, the conversation becomes a **support
+ticket**: details are extracted (missing ones are asked for), the priority is
+calculated, the ticket goes to an agent with the right skill, and the SLA
+deadline is watched in working hours (75% warning, escalation after a breach).
+Duplicates are merged, related reports grouped and unrelated issues separated.
+See **[docs/TICKETS.md](docs/TICKETS.md)**.
+
+The code is plain beginner-friendly Python (functions, dictionaries, pandas and
+scikit-learn): `src/main.py` (chatbot and pipeline) and `src/tickets.py` (tickets).
 
 ## Quick start
 
@@ -65,16 +72,36 @@ python src/main.py --token <TOKEN> scheduler
 
 The monitoring dashboard is the **Monitoring** page in the app's sidebar (needs a viewer token).
 
+### Support tickets
+
+| Command | Who | What it does |
+|---|---|---|
+| `python src/tickets.py create --message "..."` | anyone | a customer reports a problem (repeat `--message` for a conversation) |
+| `python src/tickets.py list` | viewer | open tickets with priority, agent and deadline |
+| `python src/tickets.py show T-0001` | viewer | masked handoff summary for the agent |
+| `python src/tickets.py check` | operator | apply settings, assign waiting tickets, SLA warnings and escalations |
+| `python src/tickets.py watch` | operator | keep running `check` (every 5 minutes) |
+| `python src/tickets.py resolve T-0001` | operator | close a ticket |
+| `python src/tickets.py agent Asha --away` / `--back` | operator | staff availability |
+
+In the app, the **Chat** page turns unanswered questions into tickets (or press
+*My problem is not solved* in the sidebar), and the **Tickets** page shows them
+(needs a viewer token).
+
 ## Project structure
 
 ```
-src/main.py              the whole program: pipeline, commands, Chat and Monitoring pages
-tests/test_main.py       all tests (one section per requirement)
+src/main.py              chatbot, knowledge-base pipeline, commands, Chat and Monitoring pages
+src/tickets.py           support tickets: details, priority, routing, SLA, duplicates, Tickets page
+tests/test_main.py       tests for the pipeline (one section per requirement)
+tests/test_tickets.py    tests for the tickets (one section per requirement)
 config/pipeline.toml     schedule, maintenance window, thresholds, security settings
+config/tickets.toml      business hours, holidays, SLA times, priority points, teams and agents
 config/eval_set.jsonl    quality-test questions every new version must pass
 dataset/                 FAQ files (.csv with a question and an answer column)
-kb_data/                 versions, quarantine and logs (created by the pipeline, not in git)
-docs/PIPELINE.md         how each requirement is met, and drills to try them
+kb_data/                 versions, quarantine, logs and tickets (created when running, not in git)
+docs/PIPELINE.md         how each pipeline requirement is met, and drills to try them
+docs/TICKETS.md          how each ticket requirement is met, and drills to try them
 src/langchain_helper.py  the original Google PaLM version (no longer used; PaLM is shut down)
 ```
 

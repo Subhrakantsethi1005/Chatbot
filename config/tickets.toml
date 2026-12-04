@@ -1,0 +1,140 @@
+# Settings for support tickets (src/tickets.py).
+#
+# The ticket system reads this file again before every action, so you can
+# change the SLA times, working hours, holidays or staff while it is running:
+# open tickets get their deadlines recalculated at the next check.
+
+# ---------------------------------------------------------------------------
+# Working hours (India time). Days not listed are the weekend.
+# SLA time only counts inside these hours, and never on holidays.
+[business_hours]
+days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+start = "10:00"
+end = "19:00"
+# Add festival holidays for the year here as well ("YYYY-MM-DD").
+holidays = ["2026-01-26", "2026-08-15", "2026-10-02", "2026-12-25",
+            "2027-01-26", "2027-08-15", "2027-10-02", "2027-12-25"]
+
+# ---------------------------------------------------------------------------
+# SLA: how many WORKING hours a ticket may stay open, by priority.
+# 1 working day = 9 hours (10:00-19:00).
+[sla]
+P1 = 4
+P2 = 8
+P3 = 9
+P4 = 18
+warning_at = 0.75        # warn when 75% of the allowed time is used up
+
+# ---------------------------------------------------------------------------
+# Priority = points. The more points, the more urgent.
+#   severity of the issue type (below)        1-3 points
+#   angry or upset words                      0-2 points
+#   waiting time: 4+ hours 1, 24+ hours 2     0-2 points
+#   customer impact (many people affected,
+#     or 3+ customers report the same thing)  0-2 points
+#   the customer had to contact us again      1 point each, at most 2
+[priority]
+P1 = 7                   # 7 points or more -> P1
+P2 = 5
+P3 = 3                   # fewer than 3 points -> P4
+incident_size = 3        # this many customers with the same issue = a bigger incident
+
+# Details every ticket needs. Issue types below can ask for more.
+[details]
+mandatory = ["customer_name", "contact"]
+
+# ---------------------------------------------------------------------------
+# Issue types: words that point to them, the team that handles them, how
+# severe they are (1-3), extra mandatory details and an SLA rule: the lowest
+# priority this kind of issue may ever get.
+[issue_types.payment]
+keywords = ["payment", "paid", "pay", "refund", "charged", "deducted", "debited", "transaction",
+            "emi", "invoice", "money", "upi", "billing", "twice"]
+team = "payments"
+severity = 3
+mandatory = ["order_id"]
+minimum_priority = "P2"
+
+[issue_types.access]
+keywords = ["access", "login", "log in", "sign in", "unlock", "locked", "password", "account",
+            "enrol", "enroll", "not activated", "can't open", "cannot open"]
+team = "technical"
+severity = 3
+mandatory = ["product"]
+minimum_priority = "P3"
+
+[issue_types.technical]
+keywords = ["error", "bug", "video", "not loading", "crash", "buffering", "broken", "not working",
+            "website", "app", "page", "slow", "download"]
+team = "technical"
+severity = 2
+
+[issue_types.certificate]
+keywords = ["certificate", "certification"]
+team = "course_content"
+severity = 2
+mandatory = ["product"]
+
+[issue_types.course_content]
+keywords = ["doubt", "assignment", "project", "mentor", "lecture", "syllabus", "notes", "quiz",
+            "instructor", "module"]
+team = "course_content"
+severity = 1
+
+[issue_types.general]
+keywords = []
+team = "general"
+severity = 1
+
+# ---------------------------------------------------------------------------
+# Products the customer may name (product -> words that point to it).
+[products]
+"Power BI course" = ["power bi", "powerbi"]
+"Excel course" = ["excel"]
+"SQL course" = ["sql"]
+"Python course" = ["python"]
+"Data analytics bootcamp" = ["bootcamp", "data analytics", "data analyst"]
+"Virtual internship" = ["internship"]
+
+# ---------------------------------------------------------------------------
+# Teams and their lead. A ticket that misses its SLA is escalated to the lead.
+[teams.payments]
+lead = "Meera (payments lead)"
+
+[teams.technical]
+lead = "Arjun (technical lead)"
+
+[teams.course_content]
+lead = "Kavya (academic lead)"
+
+[teams.general]
+lead = "Rohan (support manager)"
+
+# ---------------------------------------------------------------------------
+# Support staff. skills = the issue types they can handle.
+# available = false means away (holiday, sick). Change it here, or while
+# running with:  python src/tickets.py agent <name> --away / --back
+[[agents]]
+name = "Asha"
+skills = ["payment"]
+max_open_tickets = 5
+
+[[agents]]
+name = "Vikram"
+skills = ["payment", "general"]
+max_open_tickets = 5
+
+[[agents]]
+name = "Neha"
+skills = ["access", "technical"]
+max_open_tickets = 5
+
+[[agents]]
+name = "Imran"
+skills = ["technical", "access"]
+max_open_tickets = 5
+
+[[agents]]
+name = "Priya"
+skills = ["certificate", "course_content", "general"]
+max_open_tickets = 5

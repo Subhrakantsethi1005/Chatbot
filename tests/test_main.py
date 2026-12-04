@@ -666,7 +666,7 @@ def test_normal_questions_are_not_flagged(text):
 
 
 @pytest.mark.parametrize("text, masked", [
-    ("mail me at ravi.k@gmail.com", "mail me at [EMAIL]"),
+    ("mail me at ravi.k@example.com", "mail me at [EMAIL]"),
     ("call +91 98765 43210 today", "call [PHONE] today"),
     ("my number is 9876543210", "my number is [PHONE]"),
     ("card 4111 1111 1111 1111 please", "card [CARD] please"),

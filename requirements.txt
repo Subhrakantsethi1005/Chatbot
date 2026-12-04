@@ -1,5 +1,5 @@
 # The chatbot and its knowledge-base pipeline (Python 3.11 or newer).
-streamlit>=1.22
+streamlit>=1.31
 pandas>=1.5           # reads the FAQ files
 scikit-learn>=1.0     # finds the FAQ question that best matches a learner's question
 

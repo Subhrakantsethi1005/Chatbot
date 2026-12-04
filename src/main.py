@@ -1822,43 +1822,50 @@ def cli(arguments=None):
 def run_web_app():
     import streamlit as st
 
+    import tickets                     # task 2: support tickets (src/tickets.py)
+
     st.set_page_config(page_title="Customer Service Chatbot", page_icon="🤖")
-    page = st.sidebar.radio("Page", ["Chat", "Monitoring"])
+    page = st.sidebar.radio("Page", ["Chat", "Tickets", "Monitoring"])
     if page == "Chat":
         show_chat_page(st)
+    elif page == "Tickets":
+        tickets.show_tickets_page(st)
     else:
         show_monitoring_page(st)
 
 
 def show_chat_page(st):
+    """The chat keeps the whole conversation. When the FAQ cannot help, the
+    conversation becomes a support ticket (see src/tickets.py)."""
+    import tickets
+
     @st.cache_resource
     def get_chat_service():
         return ChatService(load_settings())
 
     service = get_chat_service()
-    if "client_id" not in st.session_state:
-        st.session_state["client_id"] = "web-" + secrets.token_hex(6)
+    desk = tickets.TicketDesk(load_settings())
+    if "conversation" not in st.session_state:
+        st.session_state["conversation"] = tickets.new_conversation()
+    conversation = st.session_state["conversation"]
 
     st.title(" CUSTOMER SERVICE CHATBOT 🤖")
-    question = st.text_input("Question: ")
-    if not question:
-        return
+    question = st.chat_input("Type your question")
+    # Streamlit needs the button drawn on every run, so it is created before the checks.
+    not_solved = st.sidebar.button("My problem is not solved: create a support ticket")
     try:
-        reply = service.ask(question, client=st.session_state["client_id"])
+        if question:
+            tickets.customer_turn(conversation, question, service, desk)
+        elif not_solved:
+            tickets.ask_for_ticket(conversation, desk)
     except AccessDenied as error:
         st.error(f"Access denied: {error}")
-        return
-    st.header("Answer")
-    st.write(reply["answer"])
-    if reply["blocked"]:
-        st.warning("This request was blocked by the safety filter.")
-    elif reply["escalated"]:
-        st.info(f"Passed to our support team (ticket {reply['ticket']}).")
-    if reply["version"]:
-        caption = f"Confidence {reply['confidence']:.0%} · knowledge base {reply['version']}"
-        if reply["degraded"]:
-            caption += " · degraded mode"
-        st.caption(caption)
+
+    for message in conversation["messages"]:
+        with st.chat_message("user" if message["role"] == "customer" else "assistant"):
+            st.write(message["text"])
+    if conversation["tickets"]:
+        st.caption("Your tickets: " + ", ".join(conversation["tickets"]))
 
 
 def show_monitoring_page(st):
