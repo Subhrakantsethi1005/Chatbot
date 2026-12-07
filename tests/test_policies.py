@@ -2,7 +2,7 @@
 One section per requirement. Run with:  python -m pytest"""
 
 import shutil
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -304,15 +304,23 @@ def test_chat_uses_documents_when_the_faq_cannot_answer(knowledge):
     reply = tickets.customer_turn(conversation, "My video does not play, what should I do?", chat, desk.desk,
                                   knowledge.assistant)
     assert "clear your browser cache" in reply and "(Source:" in reply
+    escalations = chat.data_folder / "logs" / "escalations.jsonl"
+    assert read_log(escalations) == []                             # answered, so not passed to staff
+    assert chat.monitor.chat_stats(TODAY - timedelta(hours=1))["escalation_rate"] == 0.0
 
     reply = tickets.customer_turn(conversation, "Do you sell gift cards?", chat, desk.desk, knowledge.assistant)
     assert "please share your name" in reply                       # nobody can answer: a ticket is started
+    assert [entry["question"] for entry in read_log(escalations)] == ["Do you sell gift cards?"]
 
 
 class FAQThatNeverKnows:
     """Stands in for the FAQ chat service: it never has an answer."""
 
-    def ask(self, question, client="web"):
+    def ask(self, question, client="web", fallback=None):
+        if fallback is not None:
+            other_answer = fallback(question)
+            if other_answer is not None:
+                return {"answer": other_answer, "escalated": False, "blocked": False, "reason": "low_confidence"}
         return {"answer": "I'll pass this to our team.", "escalated": True, "blocked": False,
                 "reason": "low_confidence"}
 

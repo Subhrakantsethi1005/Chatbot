@@ -287,12 +287,12 @@ def test_escalation_record(moods):
 # =============================================================================
 
 class FAQThatNeverKnows:
-    def ask(self, question, client="web"):
+    def ask(self, question, client="web", fallback=None):
         return {"answer": "", "escalated": True, "blocked": False, "reason": "low_confidence"}
 
 
 class FAQThatAlwaysKnows:
-    def ask(self, question, client="web"):
+    def ask(self, question, client="web", fallback=None):
         return {"answer": "Refunds can be requested within 14 days.", "escalated": False, "blocked": False,
                 "reason": None}
 

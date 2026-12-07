@@ -1595,8 +1595,12 @@ class ChatService:
         self.loaded_version = None
         self.search = None
 
-    def ask(self, question, token=None, client="web"):
-        """Answer one question. Returns a dict with the answer and details about it."""
+    def ask(self, question, token=None, client="web", fallback=None):
+        """Answer one question. Returns a dict with the answer and details about it.
+
+        `fallback` (optional) is a function that tries another source, for
+        example the policy documents. It is called when the FAQ cannot answer;
+        if it returns a reply, the question is answered and not passed to staff."""
         started = time.perf_counter()
         security = self.settings["security"]
         if token or not security["allow_anonymous_chat"]:
@@ -1619,6 +1623,18 @@ class ChatService:
             self.answer_from_knowledge_base(question, reply)
 
         reply["answer"] = mask_personal_data(reply["answer"])
+
+        if reply["escalated"] and fallback is not None and reply["reason"] != "asked_for_a_person":
+            # The FAQ could not answer: try the other source before passing it to staff.
+            other_answer = fallback(question)
+            if other_answer is not None:
+                reply["answer"] = other_answer
+                reply["escalated"] = False
+                reply["source"] = "policy documents"
+
+        if reply["escalated"]:
+            reply["ticket"] = self.save_escalation(mask_personal_data(question), reply["reason"])
+
         reply["latency_ms"] = round((time.perf_counter() - started) * 1000, 1)
         self.monitor.record("chat", {
             "latency_ms": reply["latency_ms"], "confidence": reply["confidence"],
@@ -1638,7 +1654,6 @@ class ChatService:
                 reply["answer"] = UNAVAILABLE_MESSAGE
                 reply["escalated"] = True
                 reply["reason"] = "kb_unavailable"
-                reply["ticket"] = self.save_escalation(safe_question, "kb_unavailable")
                 return
             reply["degraded"] = True    # keep answering from the version loaded earlier
 
@@ -1649,8 +1664,6 @@ class ChatService:
         reply["reason"] = result["reason"]
         reply["source"] = result["source"]
         reply["version"] = self.loaded_version
-        if result["escalated"]:
-            reply["ticket"] = self.save_escalation(safe_question, result["reason"])
 
     def load_live_version(self):
         """Load the live version (again only when it has changed)."""

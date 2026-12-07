@@ -943,16 +943,16 @@ def customer_turn(conversation, text, chat_service, desk, knowledge=None, mood=N
             if reply is None:
                 reply = start_ticket(conversation, desk)
         else:
-            answer = chat_service.ask(text, client=conversation["id"])
-            reply = answer["answer"]
+            def try_documents(question):
+                # Called by the chat service when the FAQ cannot answer.
+                if knowledge is None:
+                    return None
+                return ask_documents(conversation, question, knowledge)
+
+            answer = chat_service.ask(text, client=conversation["id"], fallback=try_documents)
+            reply = answer["answer"]           # from the FAQ, or from the policy documents
             if answer["escalated"] and not answer["blocked"] and answer["reason"] != "empty":
-                from_documents = None
-                if knowledge is not None and answer["reason"] != "asked_for_a_person":
-                    from_documents = ask_documents(conversation, text, knowledge)
-                if from_documents is not None:
-                    reply = from_documents                     # the policy documents answered it
-                else:
-                    reply = start_ticket(conversation, desk)   # nobody could answer: start a ticket
+                reply = start_ticket(conversation, desk)   # nobody could answer: start a ticket
         if mood is not None:
             reply = mood.respond(conversation["id"], text, reply)
     conversation["messages"].append({"role": "bot", "text": reply, "time": to_text(now)})
