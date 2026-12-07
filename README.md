@@ -19,8 +19,39 @@ deadline is watched in working hours (75% warning, escalation after a breach).
 Duplicates are merged, related reports grouped and unrelated issues separated.
 See **[docs/TICKETS.md](docs/TICKETS.md)**.
 
+Customers can also **send a screenshot, invoice, PDF or product photo**. The
+chatbot reads it (OCR for pictures), finds the order ID, date, amount, product
+and error code, and compares them with the customer's message: it asks which is
+right when they differ and asks for a clearer file when the picture is blurred.
+Unsafe files and hidden instructions are refused, slow checks move to a
+background queue, and files are deleted after 24 hours.
+See **[docs/FILES.md](docs/FILES.md)**.
+
+Questions the FAQ cannot answer are looked up in our **policy documents**
+(product docs, policies, troubleshooting guides) with version, product, region,
+access level and effective/expiry dates. Every answer cites its source; only
+documents the person may read and that are in force on the date asked about are
+used (the newest version wins); the bot asks or refuses instead of guessing.
+See **[docs/POLICIES.md](docs/POLICIES.md)**.
+
+Every message also gets a **mood** (positive, neutral, negative, frustrated,
+urgent, sarcastic) with confidence scores, in English, Hinglish, Hindi, Odia and
+Bengali. The mood adjusts the tone of the reply (never the policy), and unhappy
+or high-risk conversations (hacked account, double payment, legal threat) are
+escalated: on-call after hours when urgent, otherwise the next working day.
+See **[docs/SENTIMENT.md](docs/SENTIMENT.md)**.
+
+Customers can chat in **English, Hindi, Odia and Bengali**, in their own script
+or in English letters ("mera refund kab milega"), mix and switch languages, make
+spelling mistakes and correct themselves. Names, order IDs, dates and product
+codes are kept exactly; a session remembers the last 12 messages, ends after 30
+quiet minutes and is restored if the customer returns within 24 hours.
+See **[docs/LANGUAGES.md](docs/LANGUAGES.md)**.
+
 The code is plain beginner-friendly Python (functions, dictionaries, pandas and
-scikit-learn): `src/main.py` (chatbot and pipeline) and `src/tickets.py` (tickets).
+scikit-learn): `src/main.py` (chatbot and pipeline), `src/tickets.py` (tickets) and
+`src/evidence.py` (customer files) `src/policies.py` (policy documents),
+`src/sentiment.py` (mood and escalations) and `src/languages.py` (four languages).
 
 ## Quick start
 
@@ -72,6 +103,43 @@ python src/main.py --token <TOKEN> scheduler
 
 The monitoring dashboard is the **Monitoring** page in the app's sidebar (needs a viewer token).
 
+### Customer files
+
+| Command | Who | What it does |
+|---|---|---|
+| `python src/evidence.py analyse FILE --message "..."` | anyone | check a screenshot, invoice or PDF against the customer's message |
+| `python src/evidence.py recheck F-1a2b3c --message "..."` | anyone | compare a stored file with a new message |
+| `python src/evidence.py jobs` | viewer | all file checks |
+| `python src/evidence.py cleanup` / `process-queue` | operator | delete expired files / finish unfinished checks |
+
+In the app, use *Send a screenshot, invoice or PDF* in the Chat page's sidebar.
+
+### Policy documents
+
+| Command | Who | What it does |
+|---|---|---|
+| `python src/policies.py ask "..."` | anyone | answer from the documents, with the source (`--as-of`, `--region`, `--product`, `--access`) |
+| `python src/policies.py verify "..."` | anyone | is this statement supported by the documents? |
+| `python src/policies.py documents` | viewer | every document: in force, expired, future or replaced |
+
+### Mood and escalations
+
+| Command | Who | What it does |
+|---|---|---|
+| `python src/sentiment.py analyse "..."` | anyone | the mood of a message, with confidence |
+| `python src/sentiment.py message chat-1 "..."` | anyone | a message in a conversation: mood and escalations |
+| `python src/sentiment.py check` | operator | escalate negative conversations unresolved for 15 minutes |
+| `python src/sentiment.py escalations` | viewer | escalation records (reason, condition, summary, queue) |
+
+### Languages and sessions
+
+| Command | Who | What it does |
+|---|---|---|
+| `python src/languages.py detect "..."` | anyone | language, confidence, intents and details of a message |
+| `python src/languages.py chat ravi "..."` | anyone | one message from a customer, answered in their language |
+| `python src/languages.py end-idle` | operator | end sessions with no message for 30 minutes |
+| `python src/languages.py show ravi` | viewer | a customer's session and summary |
+
 ### Support tickets
 
 | Command | Who | What it does |
@@ -93,15 +161,33 @@ In the app, the **Chat** page turns unanswered questions into tickets (or press
 ```
 src/main.py              chatbot, knowledge-base pipeline, commands, Chat and Monitoring pages
 src/tickets.py           support tickets: details, priority, routing, SLA, duplicates, Tickets page
+src/evidence.py          customer files: safety check, OCR, comparison, background queue, retention
+src/policies.py          answers from policy documents with sources: access, dates, versions, claims
+src/sentiment.py         customer mood, tone, escalations, on-call and next-working-day queues
+src/languages.py         English, Hindi, Odia, Bengali: language, intents, details, sessions
 tests/test_main.py       tests for the pipeline (one section per requirement)
 tests/test_tickets.py    tests for the tickets (one section per requirement)
+tests/test_evidence.py   tests for customer files (one section per requirement)
+tests/test_policies.py   tests for the policy answers (one section per requirement)
+tests/test_sentiment.py  tests for mood and escalations (one section per requirement)
+tests/test_languages.py  tests for languages and sessions (one section per requirement)
+tests/sample_files.py    makes the sample invoices, screenshots and unsafe files for tests and drills
 config/pipeline.toml     schedule, maintenance window, thresholds, security settings
 config/tickets.toml      business hours, holidays, SLA times, priority points, teams and agents
+config/files.toml        allowed file types, size limit, quality limits, retention, background time
+config/knowledge.toml    access levels, regions, product words, answer thresholds
+config/sentiment.toml    mood word lists (5 languages), tone sentences, escalation rules
+config/languages.toml    languages, word lists, the chatbot's sentences in 4 languages, session timings
 config/eval_set.jsonl    quality-test questions every new version must pass
+policies/                policy documents with their metadata (made-up samples)
 dataset/                 FAQ files (.csv with a question and an answer column)
-kb_data/                 versions, quarantine, logs and tickets (created when running, not in git)
+kb_data/                 versions, quarantine, logs, tickets and uploads (created when running, not in git)
 docs/PIPELINE.md         how each pipeline requirement is met, and drills to try them
 docs/TICKETS.md          how each ticket requirement is met, and drills to try them
+docs/FILES.md            how each customer-file requirement is met, and drills to try them
+docs/POLICIES.md         how each policy-answer requirement is met, and drills to try them
+docs/SENTIMENT.md        how each mood/escalation requirement is met, and drills to try them
+docs/LANGUAGES.md        how each language/session requirement is met, and drills to try them
 src/langchain_helper.py  the original Google PaLM version (no longer used; PaLM is shut down)
 ```
 

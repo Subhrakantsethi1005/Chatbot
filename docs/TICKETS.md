@@ -79,9 +79,11 @@ python src/tickets.py show T-0001
 * Details are read with patterns and word lists, not an AI model. Unusual wording
   (a name written without "my name is", a product not in `[products]`) is asked
   for again instead of guessed.
-* Upset words are a simple list. Sarcasm and mood across languages are task 4.
+* Upset words are a simple list. Sarcasm and mood in several languages are handled
+  by `src/sentiment.py` (see [SENTIMENT.md](SENTIMENT.md)).
 * Two very differently worded reports of the same problem may not be grouped
   (the similarity compares pieces of words, not meaning).
-* Urgent tickets outside business hours wait for the next working morning. An
-  on-call queue for urgent after-hours complaints is part of task 4.
+* Tickets outside business hours wait for the next working morning. Urgent or
+  high-risk conversations after hours go to the on-call queue of `src/sentiment.py`
+  (see [SENTIMENT.md](SENTIMENT.md)).
 * Tickets are kept in one JSON file on one computer.

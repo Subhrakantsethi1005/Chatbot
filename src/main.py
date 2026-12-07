@@ -89,7 +89,7 @@ DEFAULT_SETTINGS = {
         "min_entries": 10,
     },
     "search": {
-        "min_confidence": 0.3,
+        "min_confidence": 0.4,
     },
     "security": {
         "allow_anonymous_chat": True,
@@ -1700,7 +1700,12 @@ COMMAND_PERMISSIONS = {
 
 
 def show(data):
-    print(json.dumps(data, indent=2, ensure_ascii=False, default=str))
+    try:
+        print(json.dumps(data, indent=2, ensure_ascii=False, default=str))
+    except UnicodeEncodeError:
+        # This console cannot show some letters (Hindi, Odia, Bengali, emoji):
+        # print them as \u codes instead of crashing.
+        print(json.dumps(data, indent=2, ensure_ascii=True, default=str))
 
 
 def build_parser():
@@ -1836,15 +1841,36 @@ def run_web_app():
 
 def show_chat_page(st):
     """The chat keeps the whole conversation. When the FAQ cannot help, the
-    conversation becomes a support ticket (see src/tickets.py)."""
+    conversation becomes a support ticket (see src/tickets.py). Customers can
+    also send a screenshot, invoice or PDF (see src/evidence.py). Questions the
+    FAQ cannot answer are looked up in the policy documents (src/policies.py).
+    The mood of every message adjusts the tone and can escalate the
+    conversation (src/sentiment.py). Hindi, Odia and Bengali messages are
+    answered in the customer's language (src/languages.py)."""
+    import evidence
+    import languages
+    import policies
+    import sentiment
     import tickets
 
     @st.cache_resource
     def get_chat_service():
         return ChatService(load_settings())
 
+    @st.cache_resource
+    def get_file_desk():                      # kept, so background checks can finish later
+        return evidence.EvidenceDesk(load_settings())
+
+    @st.cache_resource
+    def get_knowledge():
+        return policies.KnowledgeAssistant(load_settings())
+
     service = get_chat_service()
     desk = tickets.TicketDesk(load_settings())
+    file_desk = get_file_desk()
+    knowledge = get_knowledge()
+    mood = sentiment.SentimentDesk(load_settings())
+    language_desk = languages.LanguageDesk(load_settings())
     if "conversation" not in st.session_state:
         st.session_state["conversation"] = tickets.new_conversation()
     conversation = st.session_state["conversation"]
@@ -1853,11 +1879,35 @@ def show_chat_page(st):
     question = st.chat_input("Type your question")
     # Streamlit needs the button drawn on every run, so it is created before the checks.
     not_solved = st.sidebar.button("My problem is not solved: create a support ticket")
+    upload = st.sidebar.file_uploader("Send a screenshot, invoice or PDF",
+                                      type=file_desk.rules["files"]["allowed_types"])
+    st.sidebar.button("Check for updates on my files")
+    if "sent_files" not in st.session_state:
+        st.session_state["sent_files"] = []
+    sent_files = st.session_state["sent_files"]
+
+    # Two small helper functions that languages.chat_turn calls when it needs them.
+    def english_turn(text):
+        """The normal English reply: FAQ, policy documents, tickets and mood."""
+        return tickets.customer_turn(conversation, text, service, desk, knowledge, mood)
+
+    def answer_english(text):
+        """The English answer from the FAQ or the documents (for Hindi, Odia and Bengali chats)."""
+        return languages.answer_from_faq_and_documents(text, service, knowledge)
+
     try:
         if question:
-            tickets.customer_turn(conversation, question, service, desk)
+            languages.chat_turn(conversation, question, language_desk, english_turn, answer_english)
         elif not_solved:
             tickets.ask_for_ticket(conversation, desk)
+        elif upload is not None and upload.file_id not in sent_files:   # each file is checked once
+            sent_files.append(upload.file_id)
+            with st.spinner("Checking your file..."):
+                evidence.customer_file(conversation, upload.name, upload.getvalue(), file_desk)
+        evidence.collect_notifications(conversation, file_desk)
+        for escalation in mood.check(conversation["id"]):        # unhappy and unresolved for 15 minutes
+            conversation["messages"].append({"role": "bot", "text": escalation["customer_message"],
+                                             "time": escalation["time"]})
     except AccessDenied as error:
         st.error(f"Access denied: {error}")
 
@@ -1872,7 +1922,9 @@ def show_monitoring_page(st):
     st.title("Knowledge-base monitoring")
     token = st.text_input("Access token", type="password",
                           help="Create one with: python src/main.py add-user --name dash --role viewer")
-    minutes = st.selectbox("Time window", [15, 60, 240, 1440], index=1, format_func=lambda m: f"last {m} minutes")
+    choices = {"last 15 minutes": 15, "last 60 minutes": 60, "last 240 minutes": 240, "last 1440 minutes": 1440}
+    chosen = st.selectbox("Time window", list(choices), index=1)
+    minutes = choices[chosen]
     if not token:
         return
     settings = load_settings()

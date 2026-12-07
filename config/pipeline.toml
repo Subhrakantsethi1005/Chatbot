@@ -28,7 +28,7 @@ min_grounding = 0.95                       # share of given answers that must co
 min_entries = 10                           # a version needs at least this many questions
 
 [search]
-min_confidence = 0.3                       # below this, the question goes to the support team
+min_confidence = 0.4                       # below this, the question goes to the support team
 
 [security]
 allow_anonymous_chat = true                # learners can chat without a token

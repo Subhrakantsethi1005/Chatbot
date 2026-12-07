@@ -1,0 +1,65 @@
+# Settings for reading the customer's mood (src/sentiment.py) and escalating
+# conversations. Word lists cover English, Hinglish (Hindi in English letters),
+# Hindi, Odia and Bengali. Business hours come from config/tickets.toml.
+
+[history]
+messages = 5        # how many earlier customer messages also count
+weight = 0.4        # an earlier message counts 40% as much as the current one
+
+[tone]
+min_confidence = 0.5    # below this we are not sure of the mood, so the tone is not changed
+# Said before the answer. The answer itself (and any policy in it) never changes.
+positive = "Glad to hear that! "
+negative = "I'm sorry about this. "
+frustrated = "I'm really sorry this has been so frustrating, and thank you for your patience. "
+urgent = "I understand this is urgent. "
+sarcastic = "I'm sorry we haven't got this right for you yet. "
+
+[escalation]
+negative_labels = ["negative", "frustrated", "sarcastic"]
+repeated_negative = 3       # this many negative messages ...
+window = 5                  # ... among the last 5 customer messages: escalate
+unresolved_minutes = 15     # negative and not resolved for this long: escalate
+
+# Words for each mood. Latin-script words match whole words; words in other
+# scripts match anywhere in the message.
+[words]
+positive = ["thanks", "thank you", "great", "good", "awesome", "excellent", "helpful", "happy", "perfect",
+            "solved", "resolved", "works now", "amazing", "nice", "love",
+            "dhanyavad", "dhanyavaad", "shukriya", "badhiya", "accha", "achha", "mast",
+            "धन्यवाद", "शुक्रिया", "बढ़िया", "अच्छा", "ଧନ୍ୟବାଦ", "ଭଲ", "ধন্যবাদ", "ভালো"]
+negative = ["bad", "worst", "poor", "terrible", "disappointed", "not working", "failed", "useless", "problem",
+            "error", "wrong", "broken", "unhappy", "complaint", "not received", "does not", "doesn't",
+            "did not", "didn't", "cannot", "can't", "unable", "not able",
+            "kharab", "bekar", "bekaar", "bakwas", "ghatiya",
+            "खराब", "बेकार", "घटिया", "ଖରାପ", "খারাপ", "বাজে"]
+frustrated = ["frustrated", "fed up", "annoyed", "angry", "again", "still not", "how many times", "third time",
+              "waste of time", "ridiculous", "nobody replies", "no one is responding", "still waiting",
+              "pareshan", "tang aa gaya", "kitni baar", "phir se",
+              "परेशान", "तंग आ गया", "कितनी बार", "ବିରକ୍ତ", "বিরক্ত"]
+urgent = ["urgent", "urgently", "asap", "immediately", "right now", "emergency", "today itself",
+          "as soon as possible", "deadline", "jaldi", "turant",
+          "जल्दी", "तुरंत", "ज़रूरी", "जरूरी", "ଶୀଘ୍ର", "ତୁରନ୍ତ", "জরুরি", "তাড়াতাড়ি", "এখনই"]
+
+# Sarcasm: strong praise together with a complaint ("Great, my payment failed
+# again"), or a typical sarcastic phrase.
+[sarcasm]
+praise = ["great", "wonderful", "perfect", "amazing", "awesome", "fantastic", "excellent", "love", "nice"]
+phrases = ["yeah right", "thanks for nothing", "oh great", "just great", "just perfect", "wow", "slow clap",
+           "what a joke", "very helpful indeed", "🙄", "😒"]
+
+# "not good", "accha nahi": a positive word with a "not" next to it counts as negative.
+[negation]
+before = ["not", "never", "no", "isn't", "wasn't", "nahi", "nahin"]
+after = ["nahi", "nahin", "नहीं", "না", "ନୁହେଁ", "ନାହିଁ"]
+
+# High-risk issues are escalated at once, even when the customer is calm.
+[high_risk]
+account_compromise = ["hacked", "someone logged into my account", "logged in from", "unauthorised",
+                      "unauthorized", "password was changed", "password changed without", "account taken over",
+                      "account hack", "हैक", "হ্যাক", "ହ୍ୟାକ"]
+duplicate_payment = ["charged twice", "debited twice", "deducted twice", "paid twice", "double payment",
+                     "double charge", "do baar paise", "paise do baar", "दो बार पैसे", "पैसे दो बार",
+                     "দুবার টাকা", "টাকা দুবার", "ଦୁଇଥର ଟଙ୍କା", "ଟଙ୍କା ଦୁଇଥର"]
+legal_threat = ["lawyer", "legal action", "legal notice", "consumer court", "consumer forum", "sue you",
+                "police complaint", "file a case", "court", "vakil", "वकील", "कानूनी", "উকিল", "আইনি", "ଓକିଲ"]

@@ -920,12 +920,14 @@ def new_conversation(clock=None):
             "collecting_details": False, "ticket_start": None, "tickets": []}
 
 
-def customer_turn(conversation, text, chat_service, desk):
+def customer_turn(conversation, text, chat_service, desk, knowledge=None, mood=None):
     """One customer message in the web chat. Returns the chatbot's reply.
 
-    Normally the FAQ answers. When it cannot (the question is passed to staff),
-    or while we are collecting details for a ticket, the conversation is turned
-    into a ticket instead."""
+    Normally the FAQ answers. When it cannot, the policy documents are tried
+    (`knowledge`, see src/policies.py). When they cannot answer either, or
+    while we are collecting details for a ticket, the conversation is turned
+    into a ticket. `mood` (see src/sentiment.py) adjusts the tone of the reply
+    and escalates unhappy or high-risk conversations."""
     now = desk.clock.now()
     text = clean_text(text or "")
     if conversation["collecting_details"] and find_prompt_injection(text):
@@ -935,15 +937,43 @@ def customer_turn(conversation, text, chat_service, desk):
                                          "raw": text, "time": to_text(now)})
         if conversation["collecting_details"]:
             reply = finish_ticket(conversation, desk)
+        elif knowledge is not None and conversation.get("open_question"):
+            # The customer answers our question, e.g. "course or internship?"
+            reply = ask_documents(conversation, text, knowledge)
+            if reply is None:
+                reply = start_ticket(conversation, desk)
         else:
             answer = chat_service.ask(text, client=conversation["id"])
             reply = answer["answer"]
             if answer["escalated"] and not answer["blocked"] and answer["reason"] != "empty":
-                conversation["collecting_details"] = True
-                conversation["ticket_start"] = len(conversation["messages"]) - 1
-                reply = finish_ticket(conversation, desk)
+                from_documents = None
+                if knowledge is not None and answer["reason"] != "asked_for_a_person":
+                    from_documents = ask_documents(conversation, text, knowledge)
+                if from_documents is not None:
+                    reply = from_documents                     # the policy documents answered it
+                else:
+                    reply = start_ticket(conversation, desk)   # nobody could answer: start a ticket
+        if mood is not None:
+            reply = mood.respond(conversation["id"], text, reply)
     conversation["messages"].append({"role": "bot", "text": reply, "time": to_text(now)})
     return reply
+
+
+def ask_documents(conversation, text, knowledge):
+    """Try the policy documents. Returns the reply, or None when they have no answer."""
+    question = (conversation.pop("open_question", "") + " " + text).strip()
+    found = knowledge.ask(question)
+    if found["status"] == "clarify":
+        conversation["open_question"] = question          # the next message completes the question
+    if found["status"] in ["answered", "clarify"]:
+        return found["reply"]
+    return None
+
+
+def start_ticket(conversation, desk):
+    conversation["collecting_details"] = True
+    conversation["ticket_start"] = len(conversation["messages"]) - 1
+    return finish_ticket(conversation, desk)
 
 
 def ask_for_ticket(conversation, desk):

@@ -35,4 +35,6 @@
 {"id": "oos-flight", "question": "Can you book a flight ticket to Mumbai for me?", "should_escalate": true}
 {"id": "oos-weather", "question": "What will the weather be like tomorrow?", "should_escalate": true}
 {"id": "oos-pizza", "question": "Recommend a good pizza place nearby", "should_escalate": true}
+{"id": "oos-javascript", "question": "Do you have a JavaScript course?", "should_escalate": true}
+{"id": "oos-cpp", "question": "Do you have a C++ course?", "should_escalate": true}
 {"id": "human", "question": "I want to talk to a human agent please", "should_escalate": true}

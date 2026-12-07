@@ -1,0 +1,178 @@
+# Settings for chatting in English, Hindi, Odia and Bengali (src/languages.py).
+# Languages, thresholds and timings can all be changed here.
+
+[languages]
+enabled = ["en", "hi", "or", "bn"]          # en = English, hi = Hindi, or = Odia, bn = Bengali
+names = { en = "English", hi = "हिन्दी", or = "ଓଡ଼ିଆ", bn = "বাংলা" }
+
+[thresholds]
+language_confidence = 0.6    # below this we ask which language the customer wants
+english_weight = 0.5         # English words count half: they are often mixed into Hindi, Odia and Bengali
+spelling_cutoff = 0.8        # how close a misspelt word must be to a keyword (1 = exact)
+
+[session]
+inactivity_minutes = 30      # a session ends after this long without a message
+restore_hours = 24           # coming back within this time restores the last session's summary
+context_messages = 12        # messages kept in the session (at least 10)
+
+# Common words of each language when it is typed in English letters
+# ("mera refund kab milega"). A word should be in one list only.
+[romanized]
+en = ["the", "is", "my", "when", "how", "what", "where", "and", "i", "not", "please", "can", "will", "get",
+      "have", "you", "for", "do", "does", "it", "a", "to", "of", "was", "want", "need", "why", "hello", "send",
+      "me", "your", "this", "that", "are", "did", "yet", "still", "thanks", "thank", "status", "its"]
+hi = ["hai", "hain", "mera", "meri", "mere", "mujhe", "kya", "kab", "kaise", "nahi", "aur", "karo", "chahiye",
+      "tha", "thi", "milega", "milegi", "raha", "rahi", "hoon", "abhi", "tak", "bhi", "uska", "iska", "paisa",
+      "paise", "wapas", "naam", "kitne", "kitna", "bahut", "kyun", "kripya", "gaya", "gayi", "aaya", "aayi",
+      "haan", "galti", "matlab", "batao", "bataiye", "jaldi", "kuch", "koi", "sab", "dono", "ka", "ki", "ke"]
+or = ["mora", "mote", "kebe", "kemiti", "achhi", "au", "paiba", "heba", "kana", "kouthi", "hela", "karantu",
+      "dayakari", "mun", "apana", "ebe", "tanka", "nahin", "milibani", "debe", "dei"]
+bn = ["amar", "ami", "amake", "kobe", "kemon", "kivabe", "ache", "nai", "pabo", "hobe", "kothay", "keno",
+      "holo", "korun", "apni", "apnar", "ekhon", "taka", "ferot", "bolun", "chai", "kore", "nam", "hoyni",
+      "dukkhito"]
+
+# What the customer wants. Words in any of the four languages; "question" is the
+# English question used to look up the answer in the FAQ and the documents.
+[intents.greeting]
+words = ["hello", "hi", "hey", "namaste", "namaskar", "नमस्ते", "नमस्कार", "ନମସ୍କାର", "নমস্কার", "হ্যালো"]
+[intents.thanks]
+words = ["thanks", "thank you", "dhanyavad", "dhanyavaad", "shukriya", "धन्यवाद", "शुक्रिया", "ଧନ୍ୟବାଦ", "ধন্যবাদ"]
+[intents.refund]
+words = ["refund", "money back", "paisa wapas", "paise wapas", "taka ferot", "रिफंड", "पैसे वापस", "ରିଫଣ୍ଡ",
+         "ଟଙ୍କା ଫେରସ୍ତ", "রিফান্ড", "টাকা ফেরত"]
+question = "How many days do I have to ask for a refund?"
+[intents.certificate]
+words = ["certificate", "सर्टिफिकेट", "प्रमाणपत्र", "ସାର୍ଟିଫିକେଟ", "ପ୍ରମାଣପତ୍ର", "সার্টিফিকেট", "শংসাপত্র"]
+question = "How do I get my course certificate?"
+[intents.payment]
+words = ["payment", "transaction", "bhugtan", "भुगतान", "पेमेंट", "ପେମେଣ୍ଟ", "পেমেন্ট"]
+question = "My payment failed, what should I do?"
+[intents.video]
+words = ["video", "lecture", "buffering", "वीडियो", "ଭିଡିଓ", "ভিডিও"]
+question = "My video does not play, what should I do?"
+[intents.order_status]
+words = ["status", "where is my order", "delivery", "स्थिति", "स्टेटस", "ସ୍ଥିତି", "ଷ୍ଟାଟସ", "অবস্থা", "স্ট্যাটাস"]
+[intents.internship]
+words = ["internship", "इंटर्नशिप", "ଇଣ୍ଟର୍ନସିପ", "ইন্টার্নশিপ"]
+question = "Do you provide virtual internships?"
+[intents.course_duration]
+words = ["how long", "duration", "kitne din", "kitna samay", "koto din", "कितने दिन", "कितना समय", "କେତେ ଦିନ",
+         "কত দিন"]
+question = "How long is the bootcamp?"
+[intents.human]
+words = ["human", "agent", "real person", "insaan", "इंसान", "एजेंट", "ମଣିଷ", "এজেন্ট", "মানুষ"]
+
+# "Sorry, my order is ORD-55555" / "galti se" / "ভুল": the customer corrects something.
+[correction]
+words = ["sorry", "actually", "i mean", "correction", "galti", "galat", "matlab", "bhul", "dukkhito",
+         "माफ़", "गलती", "गलत", "ଭୁଲ", "ଦୁଃଖିତ", "ভুল", "দুঃখিত"]
+
+# Short follow-ups that need the earlier topic ("uska status?", "kobe?").
+[follow_up]
+words = ["it", "its", "that", "this", "when", "uska", "iska", "uski", "kab", "kebe", "kobe", "eta", "seta",
+         "tar", "उसका", "इसका", "कब", "ଏହା", "କେବେ", "এটা", "কবে"]
+
+# "Yes" in the four languages (answers "Do you mean your refund?").
+[yes]
+words = ["yes", "yeah", "haan", "ha", "han", "ji", "hya", "हाँ", "हां", "ହଁ", "হ্যাঁ", "হাঁ"]
+
+# The chatbot's own sentences in each language. {name}, {order_id}, {field},
+# {value}, {topic} and {summary} are filled in exactly as the customer wrote them.
+[replies.en]
+ask_language = "Sorry, I'm not sure which language you are writing in. Please write in {languages}."
+greeting = "Hello! How can I help you?"
+greeting_name = "Hello {name}! How can I help you?"
+thanks = "Thank you! Do you need any other help?"
+need_order = "Please tell me your order ID (for example ORD-48213)."
+order_noted = "I have noted your order {order_id}. Our support team will check its status and reply here."
+corrected = "Thanks, I have corrected your {field} to {value}."
+welcome_back = "Welcome back! Last time we talked about: {summary}."
+clarify = "Sorry, I didn't understand. Is your question about a refund, a certificate, a payment, a video problem or your order?"
+confirm = "Do you mean your {topic}?"
+lead = ""
+no_answer = "I couldn't find an answer to this. Please press 'My problem is not solved' to create a support ticket."
+human = "I'm connecting you with our support team. They will reply soon."
+[replies.hi]
+ask_language = "Sorry, I'm not sure which language you are writing in. Please write in {languages}."
+greeting = "नमस्ते! मैं आपकी क्या मदद कर सकता हूँ?"
+greeting_name = "नमस्ते {name}! मैं आपकी क्या मदद कर सकता हूँ?"
+thanks = "धन्यवाद! क्या आपको और कोई मदद चाहिए?"
+need_order = "कृपया अपना ऑर्डर आईडी बताइए (जैसे ORD-48213)।"
+order_noted = "मैंने आपका ऑर्डर {order_id} नोट कर लिया है। हमारी सपोर्ट टीम इसकी स्थिति जाँचकर यहीं जवाब देगी।"
+corrected = "धन्यवाद, मैंने आपका {field} सुधारकर {value} कर दिया है।"
+welcome_back = "फिर से स्वागत है! पिछली बार हमने इस बारे में बात की थी: {summary}।"
+clarify = "माफ़ कीजिए, मैं समझ नहीं पाया। क्या आपका सवाल रिफंड, सर्टिफिकेट, पेमेंट, वीडियो की समस्या या आपके ऑर्डर के बारे में है?"
+confirm = "क्या आप अपने {topic} के बारे में पूछ रहे हैं?"
+lead = "यह रहा जवाब (हमारी नीतियाँ अंग्रेज़ी में हैं, ताकि अनुवाद में कुछ न बदले):"
+no_answer = "मुझे इसका जवाब नहीं मिला। सपोर्ट टिकट के लिए 'My problem is not solved' बटन दबाइए।"
+human = "मैं आपको हमारी सपोर्ट टीम से जोड़ रहा हूँ। वे जल्द ही जवाब देंगे।"
+[replies.or]
+ask_language = "Sorry, I'm not sure which language you are writing in. Please write in {languages}."
+greeting = "ନମସ୍କାର! ମୁଁ ଆପଣଙ୍କୁ କିପରି ସାହାଯ୍ୟ କରିପାରିବି?"
+greeting_name = "ନମସ୍କାର {name}! ମୁଁ ଆପଣଙ୍କୁ କିପରି ସାହାଯ୍ୟ କରିପାରିବି?"
+thanks = "ଧନ୍ୟବାଦ! ଆଉ କିଛି ସାହାଯ୍ୟ ଦରକାର କି?"
+need_order = "ଦୟାକରି ଆପଣଙ୍କ ଅର୍ଡର ଆଇଡି କୁହନ୍ତୁ (ଯେପରି ORD-48213)।"
+order_noted = "ମୁଁ ଆପଣଙ୍କ ଅର୍ଡର {order_id} ନୋଟ କରିଛି। ଆମ ସପୋର୍ଟ ଟିମ ଏହାର ସ୍ଥିତି ଯାଞ୍ଚ କରି ଏଠାରେ ଉତ୍ତର ଦେବ।"
+corrected = "ଧନ୍ୟବାଦ, ମୁଁ ଆପଣଙ୍କ {field} ସଂଶୋଧନ କରି {value} କରିଦେଲି।"
+welcome_back = "ପୁଣି ସ୍ୱାଗତ! ଗତ ଥର ଆମେ ଏହି ବିଷୟରେ କଥା ହୋଇଥିଲୁ: {summary}।"
+clarify = "କ୍ଷମା କରନ୍ତୁ, ମୁଁ ବୁଝିପାରିଲି ନାହିଁ। ଆପଣଙ୍କ ପ୍ରଶ୍ନ ରିଫଣ୍ଡ, ସାର୍ଟିଫିକେଟ, ପେମେଣ୍ଟ, ଭିଡିଓ ସମସ୍ୟା ନା ଅର୍ଡର ବିଷୟରେ?"
+confirm = "ଆପଣ କଣ ଆପଣଙ୍କ {topic} ବିଷୟରେ ପଚାରୁଛନ୍ତି?"
+lead = "ଏହା ହେଉଛି ଉତ୍ତର (ଆମ ନୀତି ଇଂରାଜୀରେ ଅଛି, ଯାହାଫଳରେ ଅନୁବାଦରେ କିଛି ବଦଳିବ ନାହିଁ):"
+no_answer = "ମୁଁ ଏହାର ଉତ୍ତର ପାଇଲି ନାହିଁ। ସପୋର୍ଟ ଟିକେଟ ପାଇଁ 'My problem is not solved' ବଟନ ଦବାନ୍ତୁ।"
+human = "ମୁଁ ଆପଣଙ୍କୁ ଆମ ସପୋର୍ଟ ଟିମ ସହ ଯୋଡ଼ୁଛି। ସେମାନେ ଶୀଘ୍ର ଉତ୍ତର ଦେବେ।"
+[replies.bn]
+ask_language = "Sorry, I'm not sure which language you are writing in. Please write in {languages}."
+greeting = "নমস্কার! আমি আপনাকে কীভাবে সাহায্য করতে পারি?"
+greeting_name = "নমস্কার {name}! আমি আপনাকে কীভাবে সাহায্য করতে পারি?"
+thanks = "ধন্যবাদ! আর কিছু সাহায্য লাগবে?"
+need_order = "অনুগ্রহ করে আপনার অর্ডার আইডি বলুন (যেমন ORD-48213)।"
+order_noted = "আমি আপনার অর্ডার {order_id} নোট করেছি। আমাদের সাপোর্ট টিম এর অবস্থা দেখে এখানে উত্তর দেবে।"
+corrected = "ধন্যবাদ, আমি আপনার {field} সংশোধন করে {value} করেছি।"
+welcome_back = "আবার স্বাগতম! গতবার আমরা এই বিষয়ে কথা বলেছিলাম: {summary}।"
+clarify = "দুঃখিত, আমি বুঝতে পারিনি। আপনার প্রশ্ন কি রিফান্ড, সার্টিফিকেট, পেমেন্ট, ভিডিওর সমস্যা নাকি অর্ডার নিয়ে?"
+confirm = "আপনি কি আপনার {topic} নিয়ে জিজ্ঞেস করছেন?"
+lead = "এই যে উত্তর (আমাদের নীতিগুলো ইংরেজিতে আছে, যাতে অনুবাদে কিছু না বদলায়):"
+no_answer = "আমি এর উত্তর খুঁজে পাইনি। সাপোর্ট টিকিটের জন্য 'My problem is not solved' বোতাম টিপুন।"
+human = "আমি আপনাকে আমাদের সাপোর্ট টিমের সাথে যুক্ত করছি। তারা শীঘ্রই উত্তর দেবে।"
+
+# Names of topics and fields, used in the sentences above.
+[topics.en]
+refund = "refund"
+certificate = "certificate"
+payment = "payment"
+video = "video problem"
+order_status = "order status"
+internship = "internship"
+course_duration = "course duration"
+order_id = "order ID"
+name = "name"
+[topics.hi]
+refund = "रिफंड"
+certificate = "सर्टिफिकेट"
+payment = "पेमेंट"
+video = "वीडियो की समस्या"
+order_status = "ऑर्डर की स्थिति"
+internship = "इंटर्नशिप"
+course_duration = "कोर्स की अवधि"
+order_id = "ऑर्डर आईडी"
+name = "नाम"
+[topics.or]
+refund = "ରିଫଣ୍ଡ"
+certificate = "ସାର୍ଟିଫିକେଟ"
+payment = "ପେମେଣ୍ଟ"
+video = "ଭିଡିଓ ସମସ୍ୟା"
+order_status = "ଅର୍ଡର ସ୍ଥିତି"
+internship = "ଇଣ୍ଟର୍ନସିପ"
+course_duration = "କୋର୍ସର ଅବଧି"
+order_id = "ଅର୍ଡର ଆଇଡି"
+name = "ନାମ"
+[topics.bn]
+refund = "রিফান্ড"
+certificate = "সার্টিফিকেট"
+payment = "পেমেন্ট"
+video = "ভিডিওর সমস্যা"
+order_status = "অর্ডারের অবস্থা"
+internship = "ইন্টার্নশিপ"
+course_duration = "কোর্সের সময়কাল"
+order_id = "অর্ডার আইডি"
+name = "নাম"

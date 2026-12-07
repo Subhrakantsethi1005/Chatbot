@@ -110,7 +110,7 @@ Exit codes: `0` ok, `1` error, `2` access denied, `3` update rejected, `4` updat
 
 ## Known limitations
 
-* The search compares pieces of words, not meaning. It passes all 35 quality tests on the
+* The search compares pieces of words, not meaning. It passes all 37 quality tests on the
   real FAQ, but heavily reworded questions can still miss (and are passed to staff), and
   similar-looking questions can occasionally get the wrong answer. Matching by meaning would
   fix this and is planned.

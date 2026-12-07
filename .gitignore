@@ -35,3 +35,7 @@ env/
 .DS_Store
 Thumbs.db
 desktop.ini
+samples/
+
+# Personal study guide (not part of the project)
+study_guide/

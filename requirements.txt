@@ -1,7 +1,11 @@
 # The chatbot and its knowledge-base pipeline (Python 3.11 or newer).
-streamlit>=1.31
+streamlit>=1.40
 pandas>=1.5           # reads the FAQ files
 scikit-learn>=1.0     # finds the FAQ question that best matches a learner's question
+pillow>=10           # opens screenshots and photos
+numpy>=1.24          # measures image sharpness
+rapidocr-onnxruntime>=1.2   # OCR: reads the text in screenshots and photos
+pypdf>=4             # reads the text in PDF invoices
 
 # Tests
 pytest>=7

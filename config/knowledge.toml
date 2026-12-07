@@ -1,0 +1,18 @@
+# Settings for the knowledge assistant (src/policies.py): answers from product
+# docs, FAQs, policies and troubleshooting guides, always with a source.
+
+[documents]
+folder = "policies"                                 # one .md file per document, with a header (see docs/POLICIES.md)
+access_levels = ["public", "customer", "internal"]  # each level can also read the levels before it
+regions = ["india", "international"]
+default_region = "india"
+
+# Words that tell which product a question is about. A question about
+# "certificates" that names no product gets "course or internship?".
+[products]
+courses = ["course", "bootcamp"]
+internships = ["internship"]
+
+[answers]
+min_score = 0.1           # a document must match the question at least this well (0-1)
+support_score = 0.45      # a sentence is "supported" when a source sentence is at least this similar

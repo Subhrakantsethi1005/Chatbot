@@ -1,0 +1,20 @@
+# Settings for checking customer files (src/evidence.py): screenshots,
+# invoices, PDFs, product photos and text files.
+
+[files]
+allowed_types = ["png", "jpg", "jpeg", "pdf", "txt"]
+max_size_mb = 10
+max_pixels = 40000000            # bigger images are refused (they can freeze the server)
+retention_hours = 24             # uploaded files are deleted after this many hours
+background_after_seconds = 30    # slower checks move to the background queue
+
+# When is an image too poor to trust?
+[quality]
+min_sharpness = 50               # below this the image is blurred (sharp text scores in the thousands)
+min_ocr_confidence = 0.75        # average confidence of the text reader (0-1)
+min_width = 300                  # pixels
+min_brightness = 40              # 0 = black, 255 = white
+min_characters = 8               # less text than this: nothing useful was read
+
+[compare]
+amount_tolerance = 1.0           # rupees; smaller differences count as the same amount
