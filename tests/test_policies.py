@@ -325,6 +325,23 @@ class FAQThatNeverKnows:
                 "reason": "low_confidence"}
 
 
+def test_misspelt_keywords_are_understood(knowledge):
+    for question, source in [("i want refnd", "refund_policy_v2_1.md"), ("course certficate", "certificate_courses.md")]:
+        result = knowledge.ask(question)
+        assert result["status"] == "answered" and result["sources"] == ["policies/" + source]
+    # Ordinary words that only look a little like a keyword are not changed.
+    assert knowledge.ask("I met my friend at the station")["status"] == "no_answer"
+
+
+def test_new_question_instead_of_answering_ours(knowledge):
+    conversation = tickets.new_conversation(knowledge.clock)
+    faq = FAQThatNeverKnows()
+    tickets.customer_turn(conversation, "How do I get my certificate?", faq, knowledge.desk.desk, knowledge.assistant)
+    reply = tickets.customer_turn(conversation, "My video does not play, what should I do?", faq,
+                                  knowledge.desk.desk, knowledge.assistant)
+    assert "clear your browser cache" in reply and "open_question" not in conversation
+
+
 def test_chat_follow_up_answers_the_documents_question(knowledge):
     conversation = tickets.new_conversation(knowledge.clock)
     faq = FAQThatNeverKnows()

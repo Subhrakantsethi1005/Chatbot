@@ -49,7 +49,7 @@ import tomllib
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))      # so "import main" works from anywhere
@@ -479,6 +479,8 @@ class TicketDesk:
         full_text = "\n".join(texts)
         details = extract_details(full_text, self.rules)
         issues = split_into_issues(texts, self.rules)
+        if not details["customer_name"]:
+            details["customer_name"] = conversation.get("customer_name")     # they answered just "Meena"
         if not details["customer_name"]:
             details["customer_name"] = self.known_name(details)    # a returning customer
 
@@ -935,28 +937,194 @@ def customer_turn(conversation, text, chat_service, desk, knowledge=None, mood=N
     else:
         conversation["messages"].append({"role": "customer", "text": mask_for_ticket(text),
                                          "raw": text, "time": to_text(now)})
-        if conversation["collecting_details"]:
-            reply = finish_ticket(conversation, desk)
+        small_talk = small_talk_reply(text, desk.rules)
+        cancelled = is_cancel(text, desk.rules)
+        if cancelled:
+            # "no thanks", "never mind": stop asking for ticket details.
+            conversation["collecting_details"] = False
+            conversation["ticket_start"] = None
+            conversation.pop("open_question", None)
+            reply = desk.rules["small_talk"]["cancel_reply"]
+        elif conversation["collecting_details"]:
+            if bot_asked_for_name(conversation) and find_short_name(text, desk.rules):
+                conversation["customer_name"] = find_short_name(text, desk.rules)
+            reply = None
+            if is_new_question(text, desk.rules):
+                # The customer asked something new instead of giving their details:
+                # answer it if we can, and stop waiting for the ticket details.
+                reply = answer_from_faq_or_documents(conversation, text, chat_service, knowledge)
+                if reply is not None:
+                    conversation["collecting_details"] = False
+                    conversation["ticket_start"] = None
+                    reply += " " + EARLIER_PROBLEM_NOTE
+            if reply is None:
+                reply = finish_ticket(conversation, desk)
         elif knowledge is not None and conversation.get("open_question"):
-            # The customer answers our question, e.g. "course or internship?"
-            reply = ask_documents(conversation, text, knowledge)
+            # The customer answers our question, e.g. "course or internship?",
+            # or asks something new (a longer question that we can answer).
+            reply = None
+            if is_new_question(text, desk.rules) and len(text.split()) >= 4:
+                earlier_question = conversation.pop("open_question")
+                reply = answer_from_faq_or_documents(conversation, text, chat_service, knowledge)
+                if reply is None:
+                    conversation["open_question"] = earlier_question
+            if reply is None:
+                reply = ask_documents(conversation, text, knowledge)
             if reply is None:
                 reply = start_ticket(conversation, desk)
+        elif small_talk is not None:
+            reply = small_talk                                 # "hi", "thanks", "bye": no ticket
         else:
-            def try_documents(question):
-                # Called by the chat service when the FAQ cannot answer.
-                if knowledge is None:
-                    return None
-                return ask_documents(conversation, question, knowledge)
-
-            answer = chat_service.ask(text, client=conversation["id"], fallback=try_documents)
-            reply = answer["answer"]           # from the FAQ, or from the policy documents
-            if answer["escalated"] and not answer["blocked"] and answer["reason"] != "empty":
-                reply = start_ticket(conversation, desk)   # nobody could answer: start a ticket
-        if mood is not None:
+            reply = answer_from_faq_or_documents(conversation, text, chat_service, knowledge)
+            if reply is None:
+                reply = start_ticket(conversation, desk)       # nobody could answer: start a ticket
+        if mood is not None and not cancelled:
             reply = mood.respond(conversation["id"], text, reply)
     conversation["messages"].append({"role": "bot", "text": reply, "time": to_text(now)})
     return reply
+
+
+EARLIER_PROBLEM_NOTE = ("(If you still need help with your earlier problem, press \"My problem is not solved\" "
+                        "in the sidebar.)")
+QUESTION_WORDS = ["what", "how", "why", "when", "where", "which", "who", "can", "could", "do", "does", "is",
+                  "are", "will", "would", "should", "may"]
+
+
+def without_repeated_letters(word):
+    """'hiii' -> 'hi', 'thanksss' -> 'thanks' (people stretch words in chat)."""
+    return re.sub(r"(.)\1+", r"\1", word)
+
+
+def chat_words(text):
+    """"What's up??" -> ["whats", "up"]: small letters, no signs, no stretched letters."""
+    text = text.lower().replace("'", "").replace("\u2019", "")
+    words = []
+    for word in re.findall(r"[a-z]+", text):
+        words.append(without_repeated_letters(word))
+    return words
+
+
+def is_cancel(text, rules):
+    """True when the whole message says no ("no thanks", "never mind", "cancel")."""
+    for phrase in rules.get("small_talk", {}).get("cancel_phrases", []):
+        if chat_words(text) == chat_words(phrase):
+            return True
+    return False
+
+
+def small_talk_reply(text, rules):
+    """A friendly reply when the whole message is everyday talk: a greeting,
+    thanks or goodbye ("Hii", "thank you so much", "bye") or one of the phrases
+    in the settings ("how are you?", "help"). None for anything else."""
+    talk = rules.get("small_talk")
+    if not talk:
+        return None
+    lists = {}
+    for kind in ["goodbye", "thanks", "greeting", "filler"]:
+        lists[kind] = []
+        for word in talk[kind + "_words"]:
+            lists[kind].append(without_repeated_letters(word))
+
+    words = chat_words(text)
+    without_greeting = list(words)
+    while without_greeting and without_greeting[0] in lists["greeting"]:
+        without_greeting.pop(0)               # "hi how are you" -> "how are you"
+    for phrase in talk.get("phrases", []):
+        for say in phrase["say"]:
+            if without_greeting == chat_words(say):
+                return phrase["reply"]
+
+    kinds_found = []
+    for word in words:
+        kind_of_word = None
+        for kind in ["goodbye", "thanks", "greeting", "filler"]:
+            if word in lists[kind]:
+                kind_of_word = kind
+                break
+        if kind_of_word is None:
+            return None                       # a real word ("refund", "course"...): not small talk
+        kinds_found.append(kind_of_word)
+
+    for kind in ["goodbye", "thanks", "greeting"]:
+        if kind in kinds_found:
+            return talk[kind + "_reply"]
+    return None                               # only filler words, or no words at all
+
+
+# Words around a name ("this is Meena", "Meena, order id ORD-48213").
+NAME_LABELS = ["i", "am", "im", "it", "its", "is", "this", "my", "name", "myself", "and", "here", "email", "mail",
+               "e", "phone", "mobile", "number", "order", "id", "contact"]
+MORE_NOT_NAMES = ["yes", "yeah", "yep", "sure", "student", "customer", "learner", "user", "new", "course", "help",
+                  "confused", "tired", "sad", "problem", "issue", "question", "ticket", "support", "hurry", "quick"]
+
+
+def bot_asked_for_name(conversation):
+    """Did our last message ask for the customer's name?"""
+    for message in reversed(conversation["messages"]):
+        if message["role"] == "bot":
+            return DETAIL_QUESTIONS["customer_name"] in message["text"]
+    return False
+
+
+def find_short_name(text, rules):
+    """The name when the customer answers only "Meena", "rahul sharma" or
+    "Meena, meena@example.com". None when the message says anything else."""
+    rest = re.sub(EMAIL_PATTERN, " ", text)
+    for pattern in PHONE_PATTERNS + [ORDER_PATTERNS[0]]:
+        rest = re.sub(pattern, " ", rest, flags=re.IGNORECASE)
+    if re.search(r"\d", rest) or "?" in rest:
+        return None
+
+    names = []
+    for word in re.findall(r"[^\W\d_]+", rest):
+        if word.lower() not in NAME_LABELS:
+            names.append(word)
+    if not names or len(names) > 3:
+        return None
+
+    # Words that are certainly not a name: common English words and our own topics.
+    not_names = set(ENGLISH_STOP_WORDS) | set(MORE_NOT_NAMES) | set(QUESTION_WORDS)
+    phrases = NOT_NAMES + EVIDENCE_WORDS + STRONG_UPSET_WORDS + MILD_UPSET_WORDS
+    for issue in rules["issue_types"].values():
+        phrases = phrases + issue["keywords"]
+    for product_words in rules["products"].values():
+        phrases = phrases + product_words
+    for kind in ["greeting_words", "thanks_words", "goodbye_words", "filler_words"]:
+        phrases = phrases + rules.get("small_talk", {}).get(kind, [])
+    for phrase in phrases:
+        not_names.update(phrase.lower().split())
+    for name in names:
+        if name.lower() in not_names:
+            return None
+    return " ".join(names).title()
+
+
+def is_new_question(text, rules):
+    """True when the customer asks something new ("Can I pay by UPI?") instead of
+    giving the details we asked for (name, e-mail, phone, order ID)."""
+    if re.search(EMAIL_PATTERN, text) or find_customer_name(text, rules) or find_order_id(text):
+        return False
+    for pattern in PHONE_PATTERNS:
+        if re.search(pattern, text):
+            return False
+    words = re.findall(r"[a-z]+", text.lower())
+    if text.endswith("?"):
+        return True
+    return len(words) >= 3 and words[0] in QUESTION_WORDS
+
+
+def answer_from_faq_or_documents(conversation, text, chat_service, knowledge):
+    """The FAQ's answer, or the policy documents' answer. None when neither can answer."""
+    def try_documents(question):
+        # Called by the chat service when the FAQ cannot answer.
+        if knowledge is None:
+            return None
+        return ask_documents(conversation, question, knowledge)
+
+    answer = chat_service.ask(text, client=conversation["id"], fallback=try_documents)
+    if answer["escalated"] and not answer["blocked"] and answer["reason"] != "empty":
+        return None
+    return answer["answer"]
 
 
 def ask_documents(conversation, text, knowledge):
@@ -990,6 +1158,7 @@ def finish_ticket(conversation, desk):
     # The desk reads the raw text (it needs the e-mail to contact the customer);
     # everything it stores or shows is masked.
     raw = {"id": conversation["id"], "ticket_start": conversation["ticket_start"],
+           "customer_name": conversation.get("customer_name"),
            "messages": [{"role": m["role"], "text": m.get("raw", m["text"]), "time": m["time"]}
                         for m in conversation["messages"]]}
     result = desk.tickets_from_conversation(raw)

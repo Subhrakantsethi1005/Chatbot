@@ -15,4 +15,5 @@ internships = ["internship"]
 
 [answers]
 min_score = 0.1           # a document must match the question at least this well (0-1)
+spelling_cutoff = 0.85    # how close a misspelt word must be to a keyword ("refnd" -> "refund")
 support_score = 0.45      # a sentence is "supported" when a source sentence is at least this similar

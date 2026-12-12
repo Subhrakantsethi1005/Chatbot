@@ -367,6 +367,83 @@ def test_not_solved_button_creates_a_ticket(live_desk):
     assert "I created support ticket T-0001" in reply
 
 
+def test_greetings_thanks_and_goodbyes_get_a_friendly_reply(live_desk):
+    chat = ChatService(live_desk.project.settings, live_desk.clock)
+    conversation = tickets.new_conversation(live_desk.clock)
+    for greeting in ["Hii", "hello", "Hey there!", "Good morning"]:
+        assert tickets.customer_turn(conversation, greeting, chat, live_desk.desk).startswith("Hello!")
+    assert "welcome" in tickets.customer_turn(conversation, "Thank you so much", chat, live_desk.desk)
+    assert "Goodbye" in tickets.customer_turn(conversation, "bye", chat, live_desk.desk)
+    assert not conversation["collecting_details"]                  # no ticket was started
+    # A greeting together with a real question is a real question.
+    assert "30 days" in tickets.customer_turn(conversation, "Hi, do you offer a refund?", chat, live_desk.desk)
+
+
+def test_new_question_while_waiting_for_details_is_answered(live_desk):
+    chat = ChatService(live_desk.project.settings, live_desk.clock)
+    conversation = tickets.new_conversation(live_desk.clock)
+    reply = tickets.customer_turn(conversation, "Do you sell gift cards?", chat, live_desk.desk)
+    assert "please share your name" in reply                       # a ticket is started
+    reply = tickets.customer_turn(conversation, "Do I need a laptop?", chat, live_desk.desk)
+    assert "8GB RAM" in reply and "My problem is not solved" in reply
+    assert not conversation["collecting_details"]                  # not stuck asking for details
+
+
+def test_details_while_waiting_are_still_used_for_the_ticket(live_desk):
+    chat = ChatService(live_desk.project.settings, live_desk.clock)
+    conversation = tickets.new_conversation(live_desk.clock)
+    tickets.customer_turn(conversation, "My payment failed for the Power BI course", chat, live_desk.desk)
+    reply = tickets.customer_turn(conversation, "My name is Rahul, can you call me on 9876543210?",
+                                  chat, live_desk.desk)
+    assert "your order ID" in reply and "your name" not in reply   # a question mark, but it gives details
+    reply = tickets.customer_turn(conversation, "ORD-48213", chat, live_desk.desk)
+    assert "I created support ticket T-0001" in reply
+
+
+def test_everyday_messages_do_not_start_a_ticket(live_desk):
+    chat = ChatService(live_desk.project.settings, live_desk.clock)
+    conversation = tickets.new_conversation(live_desk.clock)
+    expected = {"how are you?": "doing well", "Hi, how are you": "doing well", "help": "Yes, I can help",
+                "What can you do?": "Yes, I can help", "are you a bot?": "automated", "yes": "What would you like",
+                "no": "no problem", "good night": "Goodbye"}
+    for message, reply in expected.items():
+        assert reply in tickets.customer_turn(conversation, message, chat, live_desk.desk)
+        assert not conversation["collecting_details"]
+    # "help" inside a real problem is still a real problem.
+    reply = tickets.customer_turn(conversation, "help, my payment failed", chat, live_desk.desk)
+    assert "please share your name" in reply
+
+
+def test_customer_can_stop_the_ticket(live_desk):
+    chat = ChatService(live_desk.project.settings, live_desk.clock)
+    for words in ["cancel", "never mind", "No thanks!", "I don't want a ticket"]:
+        conversation = tickets.new_conversation(live_desk.clock)
+        assert "share your name" in tickets.customer_turn(conversation, "Do you sell gift cards?", chat, live_desk.desk)
+        assert "no problem" in tickets.customer_turn(conversation, words, chat, live_desk.desk)
+        assert "8GB RAM" in tickets.customer_turn(conversation, "Do I need a laptop?", chat, live_desk.desk)
+    assert live_desk.desk.list_tickets() == []
+
+
+def test_name_alone_is_accepted_when_we_asked_for_it(live_desk):
+    chat = ChatService(live_desk.project.settings, live_desk.clock)
+    conversation = tickets.new_conversation(live_desk.clock)
+    tickets.customer_turn(conversation, "Do you sell gift cards?", chat, live_desk.desk)
+    reply = tickets.customer_turn(conversation, "Meena", chat, live_desk.desk)
+    assert "your name" not in reply and "email address" in reply
+    assert "T-0001" in tickets.customer_turn(conversation, "meena@example.com", chat, live_desk.desk)
+    assert live_desk.ticket("T-0001")["customer"]["name"] == "Meena"
+
+
+@pytest.mark.parametrize("text, name", [
+    ("rahul sharma", "Rahul Sharma"), ("Meena, meena@example.com", "Meena"), ("this is Ravi, 9876543210", "Ravi"),
+    ("Asha, order id ORD-48213", "Asha"), ("i am ahmed", "Ahmed"),
+    ("still waiting", None), ("payment failed", None), ("power bi", None), ("yes", None), ("okay", None),
+    ("ORD-48213", None), ("my video is not playing on the phone", None), ("who are you?", None),
+])
+def test_short_names(desk, text, name):
+    assert tickets.find_short_name(text, desk.desk.rules) == name
+
+
 def test_staff_commands_need_a_token(desk):
     access = AccessControl(desk.project.settings, desk.clock, desk.desk.monitor)
     admin = access.create_first_admin("admin")

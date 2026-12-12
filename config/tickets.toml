@@ -43,6 +43,42 @@ incident_size = 3        # this many customers with the same issue = a bigger in
 [details]
 mandatory = ["customer_name", "contact"]
 
+# Greetings, thanks and goodbyes get a friendly reply instead of a ticket.
+# A message counts only if ALL its words are in these lists ("Hi there!" yes,
+# "Hi, I need a refund" no). Repeated letters are ignored: "hiii" = "hi".
+[small_talk]
+greeting_words = ["hi", "hello", "hey", "hiya", "good", "morning", "afternoon", "evening", "namaste"]
+thanks_words = ["thanks", "thank", "thx", "ok", "okay", "great", "cool", "nice", "awesome", "perfect", "fine"]
+goodbye_words = ["bye", "goodbye", "night", "see", "later", "tata"]
+filler_words = ["there", "you", "so", "much", "a", "lot", "very", "sir", "madam", "team", "bot", "all",
+                "everyone", "again", "and"]
+greeting_reply = "Hello! I'm the support assistant. Ask me about our courses, internships, payments, refunds or certificates."
+thanks_reply = "You're welcome! Is there anything else I can help you with?"
+goodbye_reply = "Goodbye! Come back any time you need help."
+# The customer does not want a ticket (or answers "no"): stop asking for details.
+cancel_phrases = ["no", "nope", "no thanks", "no thank you", "cancel", "cancel it", "cancel the ticket", "stop",
+                  "never mind", "nevermind", "forget it", "leave it", "not now", "no need", "it's ok", "its okay",
+                  "i don't want a ticket", "i don't need a ticket", "don't create a ticket", "no ticket"]
+cancel_reply = "Okay, no problem. Ask me any time if you need something else."
+
+# Other everyday messages. The whole message must be one of the phrases; a
+# greeting in front is allowed ("Hi, how are you?").
+[[small_talk.phrases]]
+say = ["how are you", "how are you doing", "how r u", "how do you do", "how is it going", "what's up"]
+reply = "I'm doing well, thank you! How can I help you with your course today?"
+[[small_talk.phrases]]
+say = ["help", "help me", "please help", "please help me", "i need help", "i need some help", "can you help me",
+       "can you help", "i have a question", "can i ask a question", "i have a problem", "what can you do",
+       "what do you do", "how can you help me", "what can i ask", "what can i ask you"]
+reply = "Yes, I can help! Ask me about courses, internships, payments, refunds or certificates, send a screenshot or invoice in the sidebar, or tell me what went wrong."
+[[small_talk.phrases]]
+say = ["are you a bot", "are you a robot", "are you human", "are you a human", "are you real", "what is your name",
+       "what's your name", "your name", "what are you"]
+reply = "I'm an automated support assistant, not a person. When I can't solve something, I pass it to our support team."
+[[small_talk.phrases]]
+say = ["yes", "yeah", "yep", "yes please", "sure"]
+reply = "Sure! What would you like to know?"
+
 # ---------------------------------------------------------------------------
 # Issue types: words that point to them, the team that handles them, how
 # severe they are (1-3), extra mandatory details and an SLA rule: the lowest

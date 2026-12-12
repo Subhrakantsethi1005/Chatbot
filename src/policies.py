@@ -36,6 +36,7 @@ Add --now 2026-12-06T10:00 to pretend it is that time.
 
 import argparse
 import calendar
+import difflib
 import os
 import re
 import sys
@@ -395,6 +396,24 @@ class KnowledgeAssistant:
 
     # ----- answering ----------------------------------------------------------------
 
+    def fix_spelling(self, question, documents):
+        """Correct misspelt keywords: "i want refnd" -> "i want refund". Used only
+        when the question mentions no keyword, so correct questions never change."""
+        keywords = []
+        for doc in documents:
+            if mentions(question, doc["keywords"]):
+                return question
+            for keyword in doc["keywords"]:
+                if " " not in keyword and len(keyword) >= 5:
+                    keywords.append(keyword)
+        for word in re.findall(r"[A-Za-z]{5,}", question):
+            # difflib finds the keyword that looks almost the same.
+            close = difflib.get_close_matches(word.lower(), keywords, n=1,
+                                              cutoff=self.rules["answers"]["spelling_cutoff"])
+            if close:
+                question = question.replace(word, close[0])
+        return question
+
     def ask(self, question, access="public", region=None, product=None, as_of=None):
         """Answer a question. Returns {"status", "reply", "sources", "dates"}.
         Statuses: answered, clarify, no_answer, blocked."""
@@ -403,6 +422,7 @@ class KnowledgeAssistant:
         if not region:
             region = self.rules["documents"]["default_region"]
         today = self.clock.now().date()
+        question = self.fix_spelling(question, self.readable(access, region, product, today))
         # first and last: the first and last day the question is about.
         if as_of:
             first = as_of
