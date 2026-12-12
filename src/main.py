@@ -29,6 +29,7 @@ Sections in this file
 
 import argparse
 import copy
+import difflib
 import hashlib
 import hmac
 import io
@@ -50,7 +51,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
-from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 
@@ -90,6 +91,8 @@ DEFAULT_SETTINGS = {
     },
     "search": {
         "min_confidence": 0.4,
+        "suggest_confidence": 0.15,
+        "suggest_count": 3,
     },
     "security": {
         "allow_anonymous_chat": True,
@@ -568,12 +571,57 @@ class FAQSearch:
         text = simplify_for_search(question)
         if text in self.exact:
             return self.entries[self.exact[text]], 1.0
-        vector = self.vectorizer.transform([text])
-        # Matching the FAQ question counts for 75 %, matching its answer text for 25 %.
-        scores = (0.75 * cosine_similarity(vector, self.question_vectors)[0]
-                  + 0.25 * cosine_similarity(vector, self.full_vectors)[0])
+        scores = self.all_scores(text)
         best = int(scores.argmax())
         return self.entries[best], float(scores[best])
+
+    def all_scores(self, text):
+        """One score per FAQ entry."""
+        vector = self.vectorizer.transform([text])
+        # Matching the FAQ question counts for 75 %, matching its answer text for 25 %.
+        return (0.75 * cosine_similarity(vector, self.question_vectors)[0]
+                + 0.25 * cosine_similarity(vector, self.full_vectors)[0])
+
+    def suggestions(self, question, min_score, count):
+        """FAQ questions for "Did you mean...?", best first. Each one has a good
+        enough score AND a topic word in common with the question ("job")."""
+        if self.vectorizer is None:
+            return []
+        scores = self.all_scores(simplify_for_search(question))
+        topics = topic_words(question)
+        found = []
+        answers = []
+        for number in scores.argsort()[::-1]:                  # from the highest score to the lowest
+            entry = self.entries[number]
+            text = " ".join(entry["question"].split())
+            if len(found) == count or scores[number] < min_score:
+                break
+            if len(text) > LONGEST_SUGGESTION or not topics & topic_words(text) or entry["answer"] in answers:
+                continue
+            if difflib.get_close_matches(text, found, n=1, cutoff=0.75):
+                continue                                       # almost the same as one we already have
+            found.append(text)
+            answers.append(entry["answer"])
+        return found
+
+
+LONGEST_SUGGESTION = 90        # longer FAQ questions do not fit on a button
+# Words that appear in many FAQ questions, so they say nothing about the topic.
+GENERAL_WORDS = ["course", "bootcamp", "question", "help", "problem", "issue", "want", "need", "know", "like", "use",
+                 "does", "did", "doing", "work", "working", "good", "time", "tell", "please", "provide", "offer"]
+
+
+def topic_words(text):
+    """"Will I get a job?" -> {"job"}: the words that say what a question is about."""
+    words = set()
+    for word in re.findall(r"[a-z]+", text.lower()):
+        if len(word) < 2 or word in ENGLISH_STOP_WORDS or word in GENERAL_WORDS:
+            continue
+        if len(word) > 3 and word.endswith("s"):
+            word = word[:-1]                                   # "jobs" -> "job"
+        if word not in GENERAL_WORDS:                          # "courses" -> "course"
+            words.add(word)
+    return words
 
 
 def answer_question(search, question, min_confidence):
@@ -585,10 +633,15 @@ def answer_question(search, question, min_confidence):
         return result
     entry, score = search.best_match(question)
     result["confidence"] = round(score, 3)
-    if entry is None or score < min_confidence:
+    only_yes_or_no = entry is not None and entry["answer"].strip(" .!").lower() in ["yes", "no"]
+    asks_for_more = question.lower().startswith(("how", "when", "what", "where", "which", "who", "why"))
+    if entry is None or score < min_confidence or (only_yes_or_no and asks_for_more):
+        # ("How long is the internship?" must not be answered with just "Yes".)
         result["reason"] = "low_confidence"
         return result
     result["answer"] = entry["answer"]
+    if only_yes_or_no and score < 1.0:         # a bare "Yes" is clearer with the FAQ question in front
+        result["answer"] = " ".join(entry["question"].split()) + " " + entry["answer"].strip()
     result["escalated"] = False
     result["matched_question"] = entry["question"]
     result["source"] = entry["source"]
@@ -774,7 +827,25 @@ class Monitor:
             "rollbacks": rollbacks,
             "health_checks": {"passed": health_passed, "failed": health_failed},
             "denied_access": denied,
+            "feedback": self.feedback_stats(since),
         }
+
+    def feedback_stats(self, since):
+        """The thumbs up/down votes. When a customer changes a vote, the last one counts."""
+        votes = {}
+        for event in self.events_since(since):
+            if event["type"] == "feedback":
+                votes[event["message_id"]] = event
+        helpful = 0
+        not_helpful = []
+        for event in votes.values():
+            if event["helpful"] is True:
+                helpful += 1
+            elif event["helpful"] is False:                    # None = the vote was taken back
+                not_helpful.append({"time": event["time"], "question": event["question"], "answer": event["answer"]})
+        count = helpful + len(not_helpful)
+        return {"votes": count, "helpful_rate": round(helpful / count, 3) if count else None,
+                "not_helpful": not_helpful}
 
     def raise_alert(self, kind, severity, message, quiet_minutes=0):
         """Save an alert. With quiet_minutes, the same kind of alert is not
@@ -1680,6 +1751,13 @@ class ChatService:
             self.search = FAQSearch(entries)
             self.loaded_version = version
 
+    def suggestions(self, question):
+        """FAQ questions for "Did you mean...?" (an empty list when nothing is close)."""
+        rules = self.settings["search"]
+        if self.search is None:
+            return []
+        return self.search.suggestions(mask_personal_data(question), rules["suggest_confidence"], rules["suggest_count"])
+
     def save_escalation(self, safe_question, reason):
         ticket = "esc-" + secrets.token_hex(4)
         append_to_log(self.data_folder / "logs" / "escalations.jsonl",
@@ -1899,6 +1977,12 @@ def show_chat_page(st):
         st.session_state["sent_files"] = []
     sent_files = st.session_state["sent_files"]
 
+    # A click on a button is remembered here; Streamlit then draws the page again.
+    def click(text):
+        st.session_state["clicked"] = text
+
+    clicked = st.session_state.pop("clicked", None)
+
     # Two small helper functions that languages.chat_turn calls when it needs them.
     def english_turn(text):
         """The normal English reply: FAQ, policy documents, tickets and mood."""
@@ -1911,6 +1995,8 @@ def show_chat_page(st):
     try:
         if question:
             languages.chat_turn(conversation, question, language_desk, english_turn, answer_english)
+        elif clicked:                                        # a quick button or a suggestion (English)
+            english_turn(clicked)
         elif not_solved:
             tickets.ask_for_ticket(conversation, desk)
         elif upload is not None and upload.file_id not in sent_files:   # each file is checked once
@@ -1924,11 +2010,49 @@ def show_chat_page(st):
     except AccessDenied as error:
         st.error(f"Access denied: {error}")
 
-    for message in conversation["messages"]:
+    for number, message in enumerate(conversation["messages"]):
         with st.chat_message("user" if message["role"] == "customer" else "assistant"):
             st.write(message["text"])
+            if message.get("can_rate"):
+                show_thumbs(st, conversation, number, service.monitor)
+
+    count = len(conversation["messages"])                    # makes the button keys unique
+    for question in conversation.get("suggestions", []):
+        st.button(question, key=f"suggestion-{count}-{question}", on_click=click, args=[question])
+    if conversation.get("suggestions"):
+        st.button(tickets.NONE_OF_THESE, key=f"none-{count}", on_click=click, args=[tickets.NONE_OF_THESE])
+
+    if count == 0 or conversation.get("show_topics"):        # at the start, and after "hi" or "help"
+        st.caption("Popular topics:")
+        columns = st.columns(3)
+        for position, (label, text) in enumerate(desk.rules.get("quick_buttons", {}).items()):
+            columns[position % 3].button(label, key=f"quick-{count}-{position}", on_click=click, args=[text],
+                                         use_container_width=True)
+
     if conversation["tickets"]:
         st.caption("Your tickets: " + ", ".join(conversation["tickets"]))
+
+
+def show_thumbs(st, conversation, number, monitor):
+    """Thumbs up/down under answer `number`. Every vote is saved in the events log."""
+    message = conversation["messages"][number]
+    key = f"vote-{conversation['id']}-{number}"
+    if key not in st.session_state and message.get("vote") is not None:
+        st.session_state[key] = message["vote"]              # keep the vote after visiting another page
+
+    def save_vote():
+        message["vote"] = st.session_state[key]              # 1 = thumbs up, 0 = thumbs down, None = taken back
+        question = ""
+        for earlier in conversation["messages"][:number]:
+            if earlier["role"] == "customer":
+                question = earlier["text"]                   # the last customer message before the answer
+        monitor.record("feedback", {
+            "message_id": f"{conversation['id']}-{number}",
+            "helpful": None if message["vote"] is None else message["vote"] == 1,
+            "question": question, "answer": mask_personal_data(message["text"])[:200],
+        })
+
+    st.feedback("thumbs", key=key, on_change=save_vote)
 
 
 def show_monitoring_page(st):
@@ -1962,6 +2086,14 @@ def show_monitoring_page(st):
     columns[1].metric("Escalation rate", f"{chat['escalation_rate']:.1%}")
     columns[2].metric("Blocked (injection)", chat["blocked"])
     columns[3].metric("Denied access", summary["denied_access"])
+
+    feedback = summary["feedback"]
+    columns = st.columns(4)
+    columns[0].metric("Customer votes", feedback["votes"])
+    columns[1].metric("Helpful answers", "no votes" if feedback["votes"] == 0 else f"{feedback['helpful_rate']:.0%}")
+    if feedback["not_helpful"]:
+        st.subheader("Answers marked as not helpful")
+        st.dataframe(feedback["not_helpful"])
 
     st.subheader("Pipeline")
     st.write(status)

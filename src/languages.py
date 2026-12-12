@@ -527,7 +527,11 @@ def chat_turn(conversation, text, desk, english_turn, answer_english):
     now = to_text(desk.clock.now())
     conversation["messages"].append({"role": "customer", "text": tickets.mask_for_ticket(clean_text(text)),
                                      "raw": clean_text(text), "time": now})
-    conversation["messages"].append({"role": "bot", "text": result["reply"], "time": now})
+    lead = desk.say(result["language"], "lead")               # "Here is the answer:" in the customer's language
+    conversation["messages"].append({"role": "bot", "text": result["reply"], "time": now,
+                                     "can_rate": bool(lead) and lead in result["reply"]})
+    conversation["show_topics"] = False
+    conversation.pop("suggestions", None)
     return result["reply"]
 
 

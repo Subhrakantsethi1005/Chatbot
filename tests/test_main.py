@@ -833,3 +833,13 @@ def test_settings_mistakes_are_reported(tmp_path):
     path.write_text('[schedule]\nupdate_time = "25:00"\n', encoding="utf-8")
     with pytest.raises(SettingsError, match="not a time"):
         load_settings(path)
+
+
+def test_yes_or_no_is_never_the_answer_to_how_or_when():
+    search = main.FAQSearch([{"question": "Do you provide any virtual internship?", "answer": "Yes ", "source": "a.csv"},
+                             {"question": "Do we have an EMI option?", "answer": "No", "source": "a.csv"}])
+    for question in ["How long is the virtual internship?", "When does the virtual internship start?"]:
+        assert main.answer_question(search, question, 0.4)["reason"] == "low_confidence"
+    # The same question gets the plain answer; a similar one also shows what the answer belongs to.
+    assert main.answer_question(search, "Do we have an EMI option?", 0.4)["answer"] == "No"
+    assert main.answer_question(search, "is there an EMI option", 0.4)["answer"] == "Do we have an EMI option? No"

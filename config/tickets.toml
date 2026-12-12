@@ -43,6 +43,15 @@ incident_size = 3        # this many customers with the same issue = a bigger in
 [details]
 mandatory = ["customer_name", "contact"]
 
+# Buttons on the chat page: "text on the button" = "message that is sent".
+[quick_buttons]
+"💰 Refund" = "How many days do I have to ask for a refund?"
+"📜 Course certificate" = "When do I get my course certificate?"
+"💳 Payment problem" = "My payment failed"
+"🎓 Internship certificate" = "When do I get my internship certificate?"
+"⏱️ Course duration" = "What is the duration of this bootcamp? How long will it last?"
+"📚 Skills I will learn" = "What kind of skills can I expect to learn in this bootcamp?"
+
 # Greetings, thanks and goodbyes get a friendly reply instead of a ticket.
 # A message counts only if ALL its words are in these lists ("Hi there!" yes,
 # "Hi, I need a refund" no). Repeated letters are ignored: "hiii" = "hi".

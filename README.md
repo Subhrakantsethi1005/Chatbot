@@ -12,14 +12,14 @@ dataset (`dataset/dataset.csv`).
 
 | Task | What was built | Code | Details | Tests |
 |---|---|---|---|---|
-| 1. Knowledge-base update pipeline | Versioned, tested updates of the FAQ; maintenance window; automatic rollback; monitoring | `src/main.py` | [PIPELINE.md](docs/PIPELINE.md) | 91 |
-| 2. Support tickets | Unsolved chats become tickets with priority, SLA in working hours and routing | `src/tickets.py` | [TICKETS.md](docs/TICKETS.md) | 51 |
+| 1. Knowledge-base update pipeline | Versioned, tested updates of the FAQ; maintenance window; automatic rollback; monitoring | `src/main.py` | [PIPELINE.md](docs/PIPELINE.md) | 92 |
+| 2. Support tickets | Unsolved chats become tickets with priority, SLA in working hours and routing | `src/tickets.py` | [TICKETS.md](docs/TICKETS.md) | 68 |
 | 3. Customer files (OCR) | Read invoices, screenshots and PDFs and compare them with the customer's message | `src/evidence.py` | [FILES.md](docs/FILES.md) | 30 |
 | 4. Policy documents (RAG) | Answers from the right document version, always with its source | `src/policies.py` | [POLICIES.md](docs/POLICIES.md) | 39 |
 | 5. Mood and escalation | Mood of every message; unhappy or high-risk chats are escalated | `src/sentiment.py` | [SENTIMENT.md](docs/SENTIMENT.md) | 45 |
 | 6. Indian languages and sessions | English, Hindi, Odia and Bengali (also in English letters); 30-minute sessions | `src/languages.py` | [LANGUAGES.md](docs/LANGUAGES.md) | 43 |
 
-All 299 tests pass (`python -m pytest`).
+All 317 tests pass (`python -m pytest`).
 
 ## How it works
 
@@ -65,6 +65,12 @@ spelling mistakes and correct themselves. Names, order IDs, dates and product
 codes are kept exactly; a session remembers the last 12 messages, ends after 30
 quiet minutes and is restored if the customer returns within 24 hours.
 See **[docs/LANGUAGES.md](docs/LANGUAGES.md)**.
+
+Three extras make the chat page easier to use: **topic buttons** (refund,
+certificates, payment problem, ...), **"Did you mean...?"** with the closest FAQ
+questions when the bot is unsure, and **thumbs up/down** under every answer, with
+the share of helpful answers on the Monitoring page.
+See [docs/TICKETS.md](docs/TICKETS.md) ("Easier chat page").
 
 The code is plain beginner-friendly Python (functions, dictionaries, pandas and
 scikit-learn): `src/main.py` (chatbot and pipeline), `src/tickets.py` (tickets),

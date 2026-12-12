@@ -29,6 +29,8 @@ min_entries = 10                           # a version needs at least this many 
 
 [search]
 min_confidence = 0.4                       # below this, the question goes to the support team
+suggest_confidence = 0.15                  # "Did you mean...?": FAQ questions scoring at least this ...
+suggest_count = 3                          # ... are suggested, at most this many (0 = never suggest)
 
 [security]
 allow_anonymous_chat = true                # learners can chat without a token

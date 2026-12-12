@@ -932,14 +932,25 @@ def customer_turn(conversation, text, chat_service, desk, knowledge=None, mood=N
     and escalates unhappy or high-risk conversations."""
     now = desk.clock.now()
     text = clean_text(text or "")
+    answered = False                          # True when the reply is an answer (it gets thumbs up/down)
     if conversation["collecting_details"] and find_prompt_injection(text):
         reply = main.BLOCKED_MESSAGE
     else:
         conversation["messages"].append({"role": "customer", "text": mask_for_ticket(text),
                                          "raw": text, "time": to_text(now)})
         small_talk = small_talk_reply(text, desk.rules)
-        cancelled = is_cancel(text, desk.rules)
-        if cancelled:
+        suggestions = conversation.pop("suggestions", [])
+        none_of_these = bool(suggestions) and chat_words(text) in NONE_ANSWERS
+        cancelled = is_cancel(text, desk.rules) and not none_of_these
+        conversation["show_topics"] = small_talk is not None or cancelled
+        if none_of_these:
+            # "Did you mean...?" did not help: make a ticket from the question that was unclear.
+            position = conversation.pop("unclear_question")
+            unclear = conversation["messages"][position]
+            chat_service.ask(unclear.get("raw", unclear["text"]), client=conversation["id"])      # logs the escalation
+            conversation["messages"][-1]["raw"] = ""            # "None of these" is not part of the problem
+            reply = start_ticket(conversation, desk, position)
+        elif cancelled:
             # "no thanks", "never mind": stop asking for ticket details.
             conversation["collecting_details"] = False
             conversation["ticket_start"] = None
@@ -954,6 +965,7 @@ def customer_turn(conversation, text, chat_service, desk, knowledge=None, mood=N
                 # answer it if we can, and stop waiting for the ticket details.
                 reply = answer_from_faq_or_documents(conversation, text, chat_service, knowledge)
                 if reply is not None:
+                    answered = True
                     conversation["collecting_details"] = False
                     conversation["ticket_start"] = None
                     reply += " " + EARLIER_PROBLEM_NOTE
@@ -970,17 +982,21 @@ def customer_turn(conversation, text, chat_service, desk, knowledge=None, mood=N
                     conversation["open_question"] = earlier_question
             if reply is None:
                 reply = ask_documents(conversation, text, knowledge)
+            answered = reply is not None
             if reply is None:
                 reply = start_ticket(conversation, desk)
         elif small_talk is not None:
             reply = small_talk                                 # "hi", "thanks", "bye": no ticket
         else:
-            reply = answer_from_faq_or_documents(conversation, text, chat_service, knowledge)
+            reply = answer_from_faq_or_documents(conversation, text, chat_service, knowledge, suggest=desk.rules)
+            answered = reply is not None
             if reply is None:
                 reply = start_ticket(conversation, desk)       # nobody could answer: start a ticket
+        if conversation.get("open_question") or conversation.get("suggestions") or reply == main.BLOCKED_MESSAGE:
+            answered = False                                   # we asked something back, or refused
         if mood is not None and not cancelled:
             reply = mood.respond(conversation["id"], text, reply)
-    conversation["messages"].append({"role": "bot", "text": reply, "time": to_text(now)})
+    conversation["messages"].append({"role": "bot", "text": reply, "time": to_text(now), "can_rate": answered})
     return reply
 
 
@@ -988,6 +1004,11 @@ EARLIER_PROBLEM_NOTE = ("(If you still need help with your earlier problem, pres
                         "in the sidebar.)")
 QUESTION_WORDS = ["what", "how", "why", "when", "where", "which", "who", "can", "could", "do", "does", "is",
                   "are", "will", "would", "should", "may"]
+
+
+SUGGESTION_MESSAGE = "I'm not sure I understood. Did you mean one of these?"
+NONE_OF_THESE = "None of these"
+NONE_ANSWERS = [["none", "of", "these"], ["none"], ["no"], ["nope"], ["neither"]]
 
 
 def without_repeated_letters(word):
@@ -1113,15 +1134,34 @@ def is_new_question(text, rules):
     return len(words) >= 3 and words[0] in QUESTION_WORDS
 
 
-def answer_from_faq_or_documents(conversation, text, chat_service, knowledge):
-    """The FAQ's answer, or the policy documents' answer. None when neither can answer."""
-    def try_documents(question):
-        # Called by the chat service when the FAQ cannot answer.
-        if knowledge is None:
-            return None
-        return ask_documents(conversation, question, knowledge)
+def suggest_questions(conversation, text, chat_service, rules):
+    """"Did you mean one of these?" when some FAQ questions are close. None when
+    nothing is close, or when the customer reports a problem (that needs a ticket)."""
+    upset_points, _ = find_upset_words(text)
+    plain_question = is_new_question(text, rules) and not text.lower().startswith("why")
+    if find_order_id(text) or upset_points or (detect_issue_type(text, rules) != "general" and not plain_question):
+        return None
+    found = chat_service.suggestions(text)
+    if not found:
+        return None
+    conversation["suggestions"] = found                                  # the chat page shows them as buttons
+    conversation["unclear_question"] = len(conversation["messages"]) - 1
+    return SUGGESTION_MESSAGE
 
-    answer = chat_service.ask(text, client=conversation["id"], fallback=try_documents)
+
+def answer_from_faq_or_documents(conversation, text, chat_service, knowledge, suggest=None):
+    """The FAQ's answer, or the policy documents' answer. None when neither can
+    answer. With `suggest` (the ticket rules) it may also ask "Did you mean...?"."""
+    def try_other_sources(question):
+        # Called by the chat service when the FAQ cannot answer.
+        reply = None
+        if knowledge is not None:
+            reply = ask_documents(conversation, question, knowledge)
+        if reply is None and suggest:
+            reply = suggest_questions(conversation, question, chat_service, suggest)
+        return reply
+
+    answer = chat_service.ask(text, client=conversation["id"], fallback=try_other_sources)
     if answer["escalated"] and not answer["blocked"] and answer["reason"] != "empty":
         return None
     return answer["answer"]
@@ -1138,14 +1178,16 @@ def ask_documents(conversation, text, knowledge):
     return None
 
 
-def start_ticket(conversation, desk):
+def start_ticket(conversation, desk, position=None):
+    """Start a ticket from message number `position` (default: the last message)."""
     conversation["collecting_details"] = True
-    conversation["ticket_start"] = len(conversation["messages"]) - 1
+    conversation["ticket_start"] = len(conversation["messages"]) - 1 if position is None else position
     return finish_ticket(conversation, desk)
 
 
 def ask_for_ticket(conversation, desk):
     """The customer pressed "my problem is not solved": make a ticket from their last message on."""
+    conversation.pop("suggestions", None)
     customer_messages = [i for i, m in enumerate(conversation["messages"]) if m["role"] == "customer"]
     conversation["collecting_details"] = True
     conversation["ticket_start"] = customer_messages[-1] if customer_messages else len(conversation["messages"])
